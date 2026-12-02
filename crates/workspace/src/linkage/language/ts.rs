@@ -28,7 +28,7 @@ fn normalize_language(moniker: &Moniker) -> Moniker {
 	builder.project(view.project());
 	for segment in view.segments() {
 		let name = if segment.kind == kinds::LANG
-			&& matches!(segment.name, b"ts" | b"tsx" | b"js" | b"jsx")
+			&& matches!(segment.name, b"ts" | b"tsx" | b"js" | b"jsx" | b"astro")
 		{
 			b"ts".as_slice()
 		} else {

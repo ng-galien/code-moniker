@@ -4,7 +4,7 @@ Code Moniker can return a bounded Tree-sitter syntax tree directly from source
 text, or for one indexed source file or symbol. Parsing happens only for the
 request; the source and tree are not stored in the workspace index.
 
-Supported language tags are `rs`, `ts`, `tsx`, `js`, `jsx`, `java`, `python`,
+Supported language tags are `rs`, `ts`, `tsx`, `js`, `jsx`, `astro`, `java`, `python`,
 `go`, `c`, `cs`, `sql`, `markdown`, `json`, `yaml`, and standalone `plpgsql`. The request delegates parsing
 to the same language SDK contract as semantic extraction. A language produces
 one `ParsedDocument`; both the graph extractor and the AST renderer consume it.
@@ -16,6 +16,8 @@ leaving it as an opaque leaf. PL/pgSQL bodies also expose nested SQL statement
 and expression regions. An injected root carries its language, entry point and
 local error state, for example `[plpgsql,entry:block,injected-error:false]`;
 all byte ranges and positions remain relative to the original `.sql` source.
+Astro exposes the TypeScript frontmatter as an injected `script` below the
+frontmatter node, with coordinates in the original `.astro` file.
 
 Entry points describe how a region was parsed: `script` for a SQL body,
 `block` for PL/pgSQL, `statement` for a complete nested query, and `expression`

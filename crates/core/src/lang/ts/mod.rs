@@ -9,7 +9,7 @@ use crate::lang::{ExtractionContext, KindSpec, LangExtractor, ParsedDocument};
 pub mod build;
 mod kinds;
 mod sdk_catalog;
-mod sdk_pipeline;
+pub(super) mod sdk_pipeline;
 
 pub use sdk_catalog::{TsSdkMember, TsSdkProfile};
 
@@ -77,7 +77,7 @@ pub struct JsLang;
 /// JSX parser pipeline, resolver, SDK catalog, and package ecosystem.
 pub struct JsxLang;
 
-const DEF_KINDS: &[&str] = &[
+pub(super) const DEF_KINDS: &[&str] = &[
 	"class",
 	"interface",
 	"type",
@@ -91,7 +91,7 @@ const DEF_KINDS: &[&str] = &[
 	"namespace",
 ];
 
-const DEF_KIND_SPECS: &[KindSpec] = &[
+pub(super) const DEF_KIND_SPECS: &[KindSpec] = &[
 	KindSpec::new("namespace", Shape::Namespace, 10, "namespace"),
 	KindSpec::new("class", Shape::Type, 20, "class"),
 	KindSpec::new("interface", Shape::Type, 21, "interface"),

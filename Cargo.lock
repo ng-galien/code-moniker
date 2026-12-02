@@ -396,7 +396,7 @@ dependencies = [
 
 [[package]]
 name = "code-moniker"
-version = "0.14.1"
+version = "0.15.0"
 dependencies = [
  "anstyle",
  "anyhow",
@@ -437,7 +437,7 @@ dependencies = [
 
 [[package]]
 name = "code-moniker-check"
-version = "0.14.1"
+version = "0.15.0"
 dependencies = [
  "anyhow",
  "code-moniker-core",
@@ -459,7 +459,7 @@ dependencies = [
 
 [[package]]
 name = "code-moniker-core"
-version = "0.14.1"
+version = "0.15.0"
 dependencies = [
  "cc",
  "insta",
@@ -473,6 +473,7 @@ dependencies = [
  "tempfile",
  "toml",
  "tree-sitter",
+ "tree-sitter-astro-next",
  "tree-sitter-c",
  "tree-sitter-c-sharp",
  "tree-sitter-go",
@@ -489,7 +490,7 @@ dependencies = [
 
 [[package]]
 name = "code-moniker-daemon"
-version = "0.14.1"
+version = "0.15.0"
 dependencies = [
  "anyhow",
  "code-moniker-check",
@@ -516,7 +517,7 @@ dependencies = [
 
 [[package]]
 name = "code-moniker-daemon-client"
-version = "0.14.1"
+version = "0.15.0"
 dependencies = [
  "anyhow",
  "code-moniker-query",
@@ -530,7 +531,7 @@ dependencies = [
 
 [[package]]
 name = "code-moniker-query"
-version = "0.14.1"
+version = "0.15.0"
 dependencies = [
  "anyhow",
  "jsonrpsee",
@@ -545,7 +546,7 @@ dependencies = [
 
 [[package]]
 name = "code-moniker-workspace"
-version = "0.14.1"
+version = "0.15.0"
 dependencies = [
  "anyhow",
  "code-moniker-core",
@@ -3293,6 +3294,16 @@ dependencies = [
  "regex-syntax",
  "serde_json",
  "streaming-iterator",
+ "tree-sitter-language",
+]
+
+[[package]]
+name = "tree-sitter-astro-next"
+version = "0.1.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "794a4a59fc2d88e49b4bc41fef9522d77184a36f4e68bbaf545cd1eb2364c46e"
+dependencies = [
+ "cc",
  "tree-sitter-language",
 ]
 

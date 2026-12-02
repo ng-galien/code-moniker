@@ -11,6 +11,27 @@ in `0.y.z`.
 
 ## [Unreleased]
 
+## [0.15.0]
+
+### Added
+
+- Astro files (`.astro`) are a supported language with their own `astro.*`
+  rule sections. Extraction covers the component module and its TypeScript
+  frontmatter, with positions in the original file. Local imports join the
+  TypeScript linkage ecosystem, and static tags that name an imported
+  component reference that component. A component's module moniker keeps
+  its `.astro` suffix, so it stays distinct from a TypeScript file with the
+  same basename.
+- The syntax tree read exposes the Astro template and its frontmatter as
+  separate trees, and the Node.js client maps `.astro` paths to the `astro`
+  language.
+
+### Release scope
+
+- The seven Rust crates and five npm packages share version `0.15.0`.
+- Template expression semantics, namespace member tags, script bodies, CSS
+  and Astro rendering are outside the Astro extraction model.
+
 ## [0.14.0]
 
 ### Added

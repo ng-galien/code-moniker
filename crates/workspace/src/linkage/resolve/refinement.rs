@@ -226,7 +226,8 @@ fn partition_language_decisions(
 			code_moniker_core::lang::Lang::Ts
 			| code_moniker_core::lang::Lang::Tsx
 			| code_moniker_core::lang::Lang::Js
-			| code_moniker_core::lang::Lang::Jsx => typescript.push(decision_idx),
+			| code_moniker_core::lang::Lang::Jsx
+			| code_moniker_core::lang::Lang::Astro => typescript.push(decision_idx),
 			_ => {}
 		}
 	}

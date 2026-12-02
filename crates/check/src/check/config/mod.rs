@@ -48,6 +48,8 @@ pub struct Config {
 	#[serde(default)]
 	pub jsx: LangRules,
 	#[serde(default)]
+	pub astro: LangRules,
+	#[serde(default)]
 	pub rust: LangRules,
 	#[serde(default)]
 	pub java: LangRules,
@@ -895,6 +897,7 @@ fn merge_into(base: &mut Config, ov: Config) {
 	merge_lang(&mut base.tsx, ov.tsx);
 	merge_lang(&mut base.js, ov.js);
 	merge_lang(&mut base.jsx, ov.jsx);
+	merge_lang(&mut base.astro, ov.astro);
 	merge_lang(&mut base.rust, ov.rust);
 	merge_lang(&mut base.java, ov.java);
 	merge_lang(&mut base.python, ov.python);
@@ -1538,6 +1541,7 @@ impl Config {
 			Lang::Tsx => &self.tsx,
 			Lang::Js => &self.js,
 			Lang::Jsx => &self.jsx,
+			Lang::Astro => &self.astro,
 			Lang::Rs => &self.rust,
 			Lang::Java => &self.java,
 			Lang::Python => &self.python,
@@ -1557,6 +1561,7 @@ impl Config {
 			Lang::Tsx => &mut self.tsx,
 			Lang::Js => &mut self.js,
 			Lang::Jsx => &mut self.jsx,
+			Lang::Astro => &mut self.astro,
 			Lang::Rs => &mut self.rust,
 			Lang::Java => &mut self.java,
 			Lang::Python => &mut self.python,

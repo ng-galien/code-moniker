@@ -3,7 +3,7 @@ use crate::check::expr::{
 };
 use code_moniker_core::core::code_graph::{DefRecord, RefRecord};
 use code_moniker_core::core::kinds::KIND_MODULE;
-use code_moniker_core::lang::covering_node;
+use code_moniker_core::lang::{Lang, covering_node};
 use std::collections::HashSet;
 use std::rc::Rc;
 use tree_sitter::Node as AstNode;
@@ -256,8 +256,21 @@ pub(super) fn ast_scope_node<'src>(
 		let Some((start, end)) = def.position else {
 			return Err(AstScopeError::MissingSymbolRange);
 		};
-		covering_node(root, &(start as usize..end as usize))
-			.ok_or(AstScopeError::NoExactScopeNode)?
+		let range = start as usize..end as usize;
+		let root = if ctx.lang == Lang::Astro {
+			document
+				.injections()
+				.iter()
+				.find(|injection| {
+					let content = injection.content_byte_range();
+					content.start <= range.start && range.end <= content.end
+				})
+				.and_then(|injection| injection.source_root(ctx.source))
+				.unwrap_or(root)
+		} else {
+			root
+		};
+		covering_node(root, &range).ok_or(AstScopeError::NoExactScopeNode)?
 	};
 	if scope.has_error() {
 		return Err(AstScopeError::ParseErrors);

@@ -21,6 +21,7 @@ Supported tags:
 | `tsx`    | `.tsx`            |
 | `js`     | `.js` `.mjs` `.cjs` |
 | `jsx`    | `.jsx`            |
+| `astro`  | `.astro`          |
 | `rs`     | `.rs`             |
 | `java`   | `.java`           |
 | `python` | `.py` `.pyi`      |
@@ -39,6 +40,11 @@ across file variants; TSX and JSX select the JSX-capable grammar.
 Run `code-moniker rules learn languages` for an executable four-file example,
 then use `rules learn typescript`, `tsx`, `react`, `javascript`, or `jsx` for
 the language and framework recipes.
+
+Astro uses `astro.*` rule sections, the TypeScript parser for frontmatter,
+and the same linkage ecosystem for local imports. A component's module
+moniker keeps its `.astro` suffix so it can be distinguished from TypeScript
+files with the same basename.
 
 Rust deliberately has different public names at two layers: `rs` is the parser
 and moniker tag, while Rust rule sections use `rust.*`. Standalone `plpgsql` is

@@ -784,6 +784,8 @@ fn validate_ast_kind_names(rules: &CompiledRules, lang: Lang) -> Result<(), Conf
 	}
 	let document = lang.parse("", "");
 	let language = document.primary().language();
+	let frontmatter = (lang == Lang::Astro).then(|| Lang::Ts.parse("", ""));
+	let frontmatter_language = frontmatter.as_ref().map(|doc| doc.primary().language());
 	for rule in rules
 		.by_kind
 		.values()
@@ -791,9 +793,12 @@ fn validate_ast_kind_names(rules: &CompiledRules, lang: Lang) -> Result<(), Conf
 		.flat_map(|rules| &rules.rules)
 	{
 		let Some(kind) = rule.ast_kind_names.as_ref().and_then(|kinds| {
-			kinds
-				.iter()
-				.find(|kind| !language_has_named_kind(&language, kind))
+			kinds.iter().find(|kind| {
+				!language_has_named_kind(&language, kind)
+					&& !frontmatter_language
+						.as_ref()
+						.is_some_and(|language| language_has_named_kind(language, kind))
+			})
 		}) else {
 			continue;
 		};

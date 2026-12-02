@@ -18,7 +18,7 @@
 It turns source files into stable symbol identities for inspecting code and
 enforcing architecture rules in hooks or CI.
 
-Supported languages: TypeScript / JavaScript / TSX / JSX, Rust, Java,
+Supported languages: TypeScript / JavaScript / TSX / JSX, Astro, Rust, Java,
 Python, Go, C, C#, SQL, PL/pgSQL, Markdown, JSON and YAML.
 
 Read the bundled guides offline with `code-moniker docs`,
@@ -40,6 +40,7 @@ extractor, not a replacement for each language compiler or type checker.
 | TSX | Good | Shares TypeScript linkage but has independent `tsx.*` rules. |
 | JavaScript | Good | Shares the TypeScript analysis pipeline but has independent `js.*` rules. |
 | JSX | Good | Shares the JSX analysis pipeline but has independent `jsx.*` rules. |
+| Astro | Focused | Extracts the component module and TypeScript frontmatter, and links static tags that name imported components. |
 | Java | Good | No `javac` semantic model. |
 | Rust | Good | No macro expansion or rustc name resolution. |
 | C# | Usable | No Roslyn semantic model. |
@@ -48,6 +49,14 @@ extractor, not a replacement for each language compiler or type checker.
 | SQL / PLpgSQL | Focused | Narrow dialect and no catalog-aware planner semantics. |
 | Markdown / JSON / YAML | Structural | Sections, keys and sequence items; no execution, alias expansion or cross-file link resolution. |
 | C | Usable | No compiler preprocessing or full type analysis. |
+
+Astro files have their own `astro.*` rules. The module moniker retains the
+`.astro` suffix, so a component and a TypeScript file with the same basename
+stay distinct. The syntax tree exposes the template and its TypeScript
+frontmatter separately, with source coordinates in the original file.
+Component tag references cover plain imported names. Template expression
+semantics, namespace member tags, script bodies, CSS and Astro rendering are
+outside the extraction model.
 
 For a prototype in a `.c` file, workspace queries can associate a call with a
 unique external definition in the same indexed source root when their

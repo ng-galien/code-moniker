@@ -94,7 +94,7 @@ test("the Git adapter accepts only explicit statuses", () => {
 test("source language adaptation covers every canonical workspace extension", () => {
 	const expected = {
 		"a.ts": "ts", "a.mts": "ts", "a.cts": "ts", "a.tsx": "tsx",
-		"a.js": "js", "a.jsx": "jsx", "a.mjs": "js", "a.cjs": "js",
+		"a.js": "js", "a.jsx": "jsx", "a.mjs": "js", "a.cjs": "js", "a.ASTRO": "astro",
 		"a.rs": "rs", "a.java": "java", "a.py": "python", "a.pyi": "python", "a.go": "go",
 		"a.c": "c", "a.h": "c", "a.cs": "cs", "a.sql": "sql", "a.sql.in": "sql", "a.plpgsql": "sql",
 		"a.md": "markdown", "a.MARKDOWN": "markdown", "a.JSON": "json", "a.YAML": "yaml", "a.yml": "yaml",

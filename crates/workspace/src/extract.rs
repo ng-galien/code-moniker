@@ -2,7 +2,7 @@ use std::path::Path;
 
 use code_moniker_core::core::code_graph::CodeGraph;
 use code_moniker_core::core::moniker::{Moniker, MonikerBuilder};
-use code_moniker_core::lang::{ExtractionContext, Lang, LangExtractor, ParsedDocument, ts};
+use code_moniker_core::lang::{ExtractionContext, Lang, LangExtractor, ParsedDocument, astro, ts};
 
 use crate::sources::CBuildContext;
 use crate::tsconfig::TsResolution;
@@ -40,7 +40,7 @@ pub fn extract_with_document(
 	let deep = true;
 	let document = lang.parse(uri, source);
 	let mut graph = match lang {
-		Lang::Ts | Lang::Tsx | Lang::Js | Lang::Jsx => {
+		Lang::Ts | Lang::Tsx | Lang::Js | Lang::Jsx | Lang::Astro => {
 			let presets = ts::Presets {
 				path_aliases: ctx.ts.aliases.clone(),
 				sdk_profile: ctx.ts.sdk_profile_for(path).clone(),
@@ -59,7 +59,10 @@ pub fn extract_with_document(
 				Lang::Jsx => {
 					extract_parsed::<ts::JsxLang>(uri, source, &anchor, deep, &presets, &document)
 				}
-				_ => unreachable!("TypeScript family arm only receives ts/tsx/js/jsx"),
+				Lang::Astro => {
+					extract_parsed::<astro::Lang>(uri, source, &anchor, deep, &presets, &document)
+				}
+				_ => unreachable!("expected a member of the TypeScript ecosystem"),
 			}
 		}
 		Lang::Rs => extract_parsed::<code_moniker_core::lang::rs::Lang>(

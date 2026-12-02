@@ -6,6 +6,40 @@ use code_moniker_core::lang::{LangExtractor, ts};
 const SCHEME: &str = "code+moniker://";
 
 #[test]
+fn astro_rules_check_frontmatter_in_original_source() {
+	let source = "---\n// Café\nfunction run() {}\n---\n<main>Astro</main>";
+	let graph = code_moniker_workspace::extract::extract(
+		Lang::Astro,
+		source,
+		std::path::Path::new("Widget.astro"),
+	);
+	let cfg = cfg_from(
+		r#"
+		[[astro.function.where]]
+		id = "custom-frontmatter"
+		expr = "name != 'run'"
+
+		[[astro.function.where]]
+		id = "custom-frontmatter-ast"
+		expr = "none(ast, kind = 'identifier' AND text = 'run')"
+	"#,
+	);
+	let violations = evaluate(&graph, source, Lang::Astro, &cfg, SCHEME).unwrap();
+	assert_eq!(violations.len(), 2);
+	assert!(
+		violations
+			.iter()
+			.any(|violation| violation.rule_id == "astro.function.custom-frontmatter")
+	);
+	assert!(
+		violations
+			.iter()
+			.any(|violation| violation.rule_id == "astro.function.custom-frontmatter-ast")
+	);
+	assert!(violations.iter().all(|violation| violation.lines == (3, 3)));
+}
+
+#[test]
 fn javascript_and_jsx_apply_independent_function_naming_rules() {
 	let source = "export function Widget() { return 1; }";
 	let anchor = MonikerBuilder::new().project(b".").build();
@@ -295,6 +329,12 @@ fn ast_domain_maps_a_positioned_symbol_for_every_registered_language() {
 			Lang::Jsx,
 			"sample.jsx",
 			"function View() { return <div />; }",
+			"function",
+		),
+		(
+			Lang::Astro,
+			"sample.astro",
+			"---\nfunction run() {}\n---\n<main>Astro</main>",
 			"function",
 		),
 		(Lang::Rs, "sample.rs", "fn run() {}", "fn"),

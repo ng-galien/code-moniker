@@ -7,7 +7,7 @@ use code_moniker_core::lang::Lang;
 #[derive(Debug, Error)]
 pub enum LangError {
 	#[error(
-		"unsupported file extension `.{0}` (known: ts/tsx/mts/cts/js/jsx/mjs/cjs, rs, java, py/pyi, go, c/h, cs, sql/sql.in/plpgsql, md/markdown, json, yaml/yml)"
+		"unsupported file extension `.{0}` (known: ts/tsx/mts/cts/js/jsx/mjs/cjs, astro, rs, java, py/pyi, go, c/h, cs, sql/sql.in/plpgsql, md/markdown, json, yaml/yml)"
 	)]
 	UnknownExtension(String),
 	#[error("file has no extension; cannot infer language")]
@@ -33,6 +33,7 @@ pub fn path_to_lang(path: &Path) -> Result<Lang, LangError> {
 	match ext {
 		"tsx" => Ok(Lang::Tsx),
 		"jsx" => Ok(Lang::Jsx),
+		"astro" => Ok(Lang::Astro),
 		"js" | "mjs" | "cjs" => Ok(Lang::Js),
 		"ts" | "mts" | "cts" => Ok(Lang::Ts),
 		"rs" => Ok(Lang::Rs),

@@ -742,7 +742,7 @@ function pushSpan(spans: Array<{ start: number; end: number }>, start: number, c
 export function sourceLanguageForPath(path: string): string | null {
 	return ({
 		".ts": "ts", ".mts": "ts", ".cts": "ts", ".tsx": "tsx",
-		".js": "js", ".mjs": "js", ".cjs": "js", ".jsx": "jsx",
+		".js": "js", ".mjs": "js", ".cjs": "js", ".jsx": "jsx", ".astro": "astro",
 		".rs": "rs", ".java": "java", ".py": "python", ".pyi": "python", ".go": "go",
 		".c": "c", ".h": "c", ".cs": "cs", ".sql": "sql",
 		".md": "markdown", ".markdown": "markdown", ".json": "json", ".yaml": "yaml", ".yml": "yaml",

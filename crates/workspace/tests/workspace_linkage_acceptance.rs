@@ -59,6 +59,93 @@ fn assert_external_origins_match_target_regime(snapshot: &WorkspaceSnapshot) {
 }
 
 #[test]
+fn astro_resolves_imports_and_component_tags_without_binding_a_typescript_namesake() {
+	let temp = tempfile::tempdir().unwrap();
+	let root = temp.path();
+	let layout = root.join("Layout.astro");
+	std::fs::write(
+		&layout,
+		"---\nimport Heading from './Title.astro';\nimport { label } from './label';\nconst title = label();\n---\n{title && <Heading />}\n",
+	).unwrap();
+	std::fs::write(root.join("Title.astro"), "<h1><slot /></h1>\n").unwrap();
+	std::fs::write(root.join("Title.ts"), "export default () => 'namesake';\n").unwrap();
+	std::fs::write(
+		root.join("label.ts"),
+		"export function label() { return 'sample'; }\n",
+	)
+	.unwrap();
+	std::fs::write(
+		root.join("Consumer.ts"),
+		"import Heading from './Title.astro';\nexport { Heading };\n",
+	)
+	.unwrap();
+	let snapshot =
+		load_workspace_with_options(LocalWorkspaceOptions::new(vec![root.to_path_buf()], None));
+	assert_linked_once_from_symbol(
+		&snapshot,
+		"imports_symbol",
+		"module:Layout.astro",
+		"module:Title.astro",
+		"module:Title.astro",
+	);
+	assert_linked_once_from_symbol(
+		&snapshot,
+		"reads",
+		"module:Layout.astro",
+		"module:Title.astro",
+		"module:Title.astro",
+	);
+	assert_linked_once_from_symbol(
+		&snapshot,
+		"calls",
+		"module:Layout.astro",
+		"module:label",
+		"module:label/function:label",
+	);
+	assert_linked_once_from_symbol(
+		&snapshot,
+		"imports_symbol",
+		"module:Consumer",
+		"module:Title.astro",
+		"module:Title.astro",
+	);
+
+	let mut registry =
+		LocalWorkspaceRegistry::local(LocalWorkspaceOptions::new(vec![root.to_path_buf()], None));
+	registry
+		.commands()
+		.refresh(WorkspaceRequest::new("astro-initial"));
+	std::fs::write(
+		&layout,
+		"---\nimport Heading from './Title.astro';\n---\n<h1>Replaced</h1>\n",
+	)
+	.unwrap();
+	let transition = registry
+		.commands()
+		.refresh_paths(WorkspaceRequest::new("astro-edit"), vec![layout]);
+	assert!(matches!(
+		transition,
+		code_moniker_workspace::snapshot::WorkspaceTransition::Ready { .. }
+	));
+	let refreshed = registry.queries().snapshot().unwrap();
+	assert_linked_once_from_symbol(
+		refreshed,
+		"imports_symbol",
+		"module:Layout.astro",
+		"module:Title.astro",
+		"module:Title.astro",
+	);
+	assert!(
+		!refreshed
+			.index
+			.references
+			.iter()
+			.any(|reference| reference.kind == "reads"
+				&& reference.target_identity.contains("module:Title.astro"))
+	);
+}
+
+#[test]
 fn c_prototype_relinks_when_an_external_definition_appears_changes_or_disappears() {
 	let temp = tempfile::tempdir().unwrap();
 	let root = temp.path();

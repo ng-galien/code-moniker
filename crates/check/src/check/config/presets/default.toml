@@ -109,6 +109,12 @@ id      = "no-placeholder-names"
 expr    = "name !~ ^(helper|helpers|utils|util|manager|temp|tmp|handleData|processData|newFunction[0-9]*)$"
 message = "`{name}` is a placeholder name. Pick a verb that describes the actual behaviour."
 
+# ─── Astro frontmatter ───────────────────────────────────────────────────
+[[astro.function.where]]
+id      = "name-camelcase"
+expr    = "$camel OR $ts_callback"
+message = "Frontmatter functions use camelCase. Rename `{name}`."
+
 # ─── Rust ─────────────────────────────────────────────────────────────────
 [[rust.fn.where]]
 id   = "name-snakecase"

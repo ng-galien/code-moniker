@@ -27,6 +27,7 @@ roaring                = { workspace = true }
 # Tree-sitter and per-language grammars for the lang/ extractors.
 tree-sitter            = { workspace = true }
 tree-sitter-typescript = { workspace = true }
+tree-sitter-astro-next = { workspace = true }
 tree-sitter-rust       = { workspace = true }
 tree-sitter-java       = { workspace = true }
 tree-sitter-python     = { workspace = true }

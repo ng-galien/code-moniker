@@ -2,6 +2,7 @@ use crate::core::code_graph::CodeGraph;
 use crate::core::moniker::Moniker;
 use crate::lang::ParsedDocument;
 use crate::lang::sdk::{DiscoveredFile, GraphEmitter, ImportTable, ScopeTree};
+use tree_sitter::Node;
 
 mod canonicalize;
 mod defs;
@@ -15,7 +16,11 @@ use discover::TsDiscover;
 use super::Presets;
 use super::kinds;
 
-pub(super) fn compute_module_moniker(anchor: &Moniker, uri: &str, language: &[u8]) -> Moniker {
+pub(in crate::lang) fn compute_module_moniker(
+	anchor: &Moniker,
+	uri: &str,
+	language: &[u8],
+) -> Moniker {
 	canonicalize::compute_module_moniker(anchor, uri, language)
 }
 
@@ -28,7 +33,14 @@ pub fn extract(
 	presets: &Presets,
 ) -> CodeGraph {
 	let module = compute_module_moniker(anchor, uri, b"ts");
-	extract_module(module, source, document, anchor, deep, presets)
+	extract_module(
+		module,
+		source,
+		document.primary().root_node(),
+		anchor,
+		deep,
+		presets,
+	)
 }
 
 pub fn extract_tsx(
@@ -40,7 +52,14 @@ pub fn extract_tsx(
 	presets: &Presets,
 ) -> CodeGraph {
 	let module = compute_module_moniker(anchor, uri, b"tsx");
-	extract_module(module, source, document, anchor, deep, presets)
+	extract_module(
+		module,
+		source,
+		document.primary().root_node(),
+		anchor,
+		deep,
+		presets,
+	)
 }
 
 pub fn extract_js(
@@ -52,7 +71,14 @@ pub fn extract_js(
 	presets: &Presets,
 ) -> CodeGraph {
 	let module = compute_module_moniker(anchor, uri, b"js");
-	extract_module(module, source, document, anchor, deep, presets)
+	extract_module(
+		module,
+		source,
+		document.primary().root_node(),
+		anchor,
+		deep,
+		presets,
+	)
 }
 
 pub fn extract_jsx(
@@ -64,25 +90,26 @@ pub fn extract_jsx(
 	presets: &Presets,
 ) -> CodeGraph {
 	let module = compute_module_moniker(anchor, uri, b"jsx");
-	extract_module(module, source, document, anchor, deep, presets)
+	extract_module(
+		module,
+		source,
+		document.primary().root_node(),
+		anchor,
+		deep,
+		presets,
+	)
 }
 
-fn extract_module(
+pub(in crate::lang) fn extract_module(
 	module: Moniker,
 	source: &str,
-	document: &ParsedDocument,
+	root: Node<'_>,
 	anchor: &Moniker,
 	deep: bool,
 	presets: &Presets,
 ) -> CodeGraph {
-	let discovered_parts = TsDiscover::run(
-		module.clone(),
-		anchor.clone(),
-		source,
-		deep,
-		presets,
-		document.primary().root_node(),
-	);
+	let discovered_parts =
+		TsDiscover::run(module.clone(), anchor.clone(), source, deep, presets, root);
 	let discovered = DiscoveredFile::new(
 		module,
 		kinds::MODULE,

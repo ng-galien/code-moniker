@@ -1,3 +1,4 @@
+pub mod astro;
 pub mod build_manifest;
 pub mod c;
 pub mod callable;
@@ -151,6 +152,7 @@ define_languages! {
 	Tsx    => crate::lang::ts::TsxLang,
 	Js     => crate::lang::ts::JsLang,
 	Jsx    => crate::lang::ts::JsxLang,
+	Astro  => crate::lang::astro::Lang,
 	Rs     => crate::lang::rs::Lang,
 	Java   => crate::lang::java::Lang,
 	Python => crate::lang::python::Lang,
@@ -166,7 +168,7 @@ define_languages! {
 impl Lang {
 	pub fn ecosystem(self) -> Self {
 		match self {
-			Self::Tsx | Self::Js | Self::Jsx => Self::Ts,
+			Self::Tsx | Self::Js | Self::Jsx | Self::Astro => Self::Ts,
 			other => other,
 		}
 	}

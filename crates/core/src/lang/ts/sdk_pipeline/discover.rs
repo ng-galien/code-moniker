@@ -135,15 +135,26 @@ impl<'ctx, 'src> ImportTargetResolver<'ctx, 'src> {
 	}
 
 	fn target(&self, raw_path: &str, symbol: Option<&[u8]>) -> Moniker {
-		let mut builder = if let Some(resolved) = self.resolve_path_alias(raw_path) {
-			self.project_rooted_module_builder(&resolved)
-		} else if is_relative_specifier(raw_path) {
+		let alias_path = self.resolve_path_alias(raw_path);
+		let relative = is_relative_specifier(raw_path);
+		let mut builder = if let Some(resolved) = &alias_path {
+			self.project_rooted_module_builder(resolved)
+		} else if relative {
 			self.relative_module_builder(raw_path)
 		} else {
 			module_specifier_builder(self.ctx.module.as_view().project(), raw_path)
 		};
+		// Astro's default export is the component represented by the module.
+		// The relative or aliased module path keeps its .astro suffix.
 		if let Some(symbol) = symbol {
-			builder.segment(kinds::PATH, symbol);
+			let local_astro_default = symbol == b"default"
+				&& (relative || alias_path.is_some())
+				&& std::path::Path::new(alias_path.as_deref().unwrap_or(raw_path))
+					.extension()
+					.is_some_and(|ext| ext.eq_ignore_ascii_case("astro"));
+			if !local_astro_default {
+				builder.segment(kinds::PATH, symbol);
+			}
 		}
 		builder.build()
 	}

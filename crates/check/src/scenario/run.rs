@@ -149,6 +149,7 @@ fn scenario_file_lang(file: &super::ScenarioFile) -> anyhow::Result<Option<Lang>
 		"tsx" => Ok(Some(Lang::Tsx)),
 		"js" | "javascript" => Ok(Some(Lang::Js)),
 		"jsx" => Ok(Some(Lang::Jsx)),
+		"astro" => Ok(Some(Lang::Astro)),
 		"python" | "py" => Ok(Some(Lang::Python)),
 		"go" => Ok(Some(Lang::Go)),
 		"java" => Ok(Some(Lang::Java)),

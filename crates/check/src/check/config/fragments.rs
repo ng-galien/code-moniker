@@ -51,6 +51,8 @@ struct RawFragmentConfig {
 	#[serde(default)]
 	jsx: LangRules,
 	#[serde(default)]
+	astro: LangRules,
+	#[serde(default)]
 	rust: LangRules,
 	#[serde(default)]
 	java: LangRules,
@@ -94,6 +96,7 @@ impl RawFragmentConfig {
 			tsx: self.tsx,
 			js: self.js,
 			jsx: self.jsx,
+			astro: self.astro,
 			rust: self.rust,
 			java: self.java,
 			python: self.python,

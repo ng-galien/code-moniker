@@ -32,6 +32,7 @@ export const LANGS: LangDef[] = [
 		label: "JavaScript",
 	},
 	{ id: "jsx", vscodeId: "javascriptreact", cliTag: "jsx", tomlSection: "jsx", label: "JSX" },
+	{ id: "astro", vscodeId: "astro", cliTag: "astro", tomlSection: "astro", label: "Astro" },
 	{ id: "python", vscodeId: "python", cliTag: "python", tomlSection: "python", label: "Python" },
 	{ id: "go", vscodeId: "go", cliTag: "go", tomlSection: "go", label: "Go" },
 	{ id: "java", vscodeId: "java", cliTag: "java", tomlSection: "java", label: "Java" },

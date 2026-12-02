@@ -1,6 +1,6 @@
 use std::ops::Range;
 
-use tree_sitter::Tree;
+use tree_sitter::{Node, Point, Tree};
 
 /// Syntax produced by a language SDK before semantic extraction.
 ///
@@ -71,6 +71,16 @@ impl SyntaxEntryPoint {
 			Self::Block => "block",
 		}
 	}
+}
+
+pub(crate) fn source_point(source: &str, byte: usize) -> Point {
+	let prefix = &source[..byte];
+	Point::new(
+		prefix.bytes().filter(|&value| value == b'\n').count(),
+		prefix
+			.rsplit_once('\n')
+			.map_or(prefix.len(), |(_, line)| line.len()),
+	)
 }
 
 pub struct SyntaxInjection {
@@ -170,6 +180,19 @@ impl SyntaxInjection {
 
 	pub fn tree(&self) -> &Tree {
 		&self.tree
+	}
+
+	/// Maps the tree for an unmodified embedded region into its host source.
+	pub fn source_root(&self, source: &str) -> Option<Node<'_>> {
+		if self.analysis.is_some() {
+			return None;
+		}
+		let start = self.content_byte_range.start;
+		source.get(..start)?;
+		Some(
+			self.tree
+				.root_node_with_offset(start, source_point(source, start)),
+		)
 	}
 }
 
