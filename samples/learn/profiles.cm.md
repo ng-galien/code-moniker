@@ -29,6 +29,16 @@ enable = ["^rust\\.fn\\.no-placeholder-name$"]
 `[profiles.agent]` table selects this rule by an anchored regex on its full id,
 so `code-moniker check --profile agent` runs only the rules a profile enables.
 
+## Optional built-in presets
+
+The binary ships optional reference rule libraries that stay off until opted
+into. Discover them with `code-moniker rules presets` and inspect one with
+`code-moniker rules presets <name>`. Enable presets persistently in
+`.code-moniker.toml` via `presets = ["modern-web"]` or ad hoc with
+`--preset <name>` on `check`, `rules show`, and `rules eval`. Presets merge
+after embedded defaults and before project rules, so project rules can override
+any preset rule by `id` and profiles can disable them.
+
 ## Suppressions
 
 Suppressions are source comments using the language line-comment marker (`//`,

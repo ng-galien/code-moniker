@@ -1,4 +1,5 @@
 mod fragments;
+mod presets;
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -9,6 +10,8 @@ use thiserror::Error;
 
 use code_moniker_core::core::shape::Shape;
 use code_moniker_core::lang::Lang;
+
+pub use presets::{BuiltinPreset, available_preset_names, builtin_preset, builtin_presets};
 
 const DEFAULT_PRESET: &str = include_str!("presets/default.toml");
 
@@ -23,6 +26,8 @@ const RESERVED_LANG_KEYS: &[&str] = &["refs"];
 pub struct Config {
 	#[serde(default)]
 	pub default_rules: Option<bool>,
+	#[serde(default)]
+	pub presets: Vec<String>,
 	#[serde(default)]
 	pub rules: RulesConfig,
 	#[serde(default)]
@@ -70,6 +75,10 @@ pub struct Config {
 	#[serde(default)]
 	pub yaml: LangRules,
 	#[serde(default)]
+	pub css: LangRules,
+	#[serde(default)]
+	pub html: LangRules,
+	#[serde(default)]
 	pub profiles: HashMap<String, Profile>,
 	#[serde(default)]
 	pub views: Vec<toml::Value>,
@@ -82,6 +91,7 @@ pub struct Config {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum RuleSourceKind {
 	EmbeddedDefault,
+	EmbeddedPreset,
 	Project,
 	Fragment,
 	External,
@@ -330,6 +340,13 @@ impl RuleSeverity {
 pub enum ConfigError {
 	#[error("default preset embedded in the binary is invalid: {0}")]
 	DefaultPresetInvalid(toml::de::Error),
+	#[error("built-in preset `{name}` embedded in the binary is invalid: {error}")]
+	EmbeddedPresetInvalid {
+		name: String,
+		error: toml::de::Error,
+	},
+	#[error("unknown preset `{name}` (available: {available})")]
+	UnknownPreset { name: String, available: String },
 	#[error("user config `{path}`: {error}")]
 	UserConfig {
 		path: String,
@@ -516,25 +533,60 @@ pub fn load_with_cli_sources(
 	inline_sources: &[String],
 	default_rules: Option<bool>,
 ) -> Result<Config, ConfigError> {
-	load_with_cli_sources_for_project(None, user_path, inline_sources, default_rules)
+	load_with_cli_sources_and_presets(user_path, inline_sources, &[], default_rules)
+}
+
+/// Load project rules plus optional built-in presets and inline TOML overlays.
+pub fn load_with_cli_sources_and_presets(
+	user_path: Option<&Path>,
+	inline_sources: &[String],
+	cli_presets: &[String],
+	default_rules: Option<bool>,
+) -> Result<Config, ConfigError> {
+	load_with_cli_sources_for_project(None, user_path, inline_sources, cli_presets, default_rules)
 }
 
 /// Load rules for a concrete workspace root. Structural workspace fields are
 /// accepted only when `user_path` is that root's canonical
 /// `.code-moniker.toml`; alternate `--rules` files remain rules-only inputs.
+#[cfg(test)]
 pub fn load_project_with_cli_sources(
 	project_root: &Path,
 	user_path: Option<&Path>,
 	inline_sources: &[String],
 	default_rules: Option<bool>,
 ) -> Result<Config, ConfigError> {
-	load_with_cli_sources_for_project(Some(project_root), user_path, inline_sources, default_rules)
+	load_project_with_cli_sources_and_presets(
+		project_root,
+		user_path,
+		inline_sources,
+		&[],
+		default_rules,
+	)
+}
+
+/// Load rules for a concrete workspace root plus optional built-in presets.
+pub fn load_project_with_cli_sources_and_presets(
+	project_root: &Path,
+	user_path: Option<&Path>,
+	inline_sources: &[String],
+	cli_presets: &[String],
+	default_rules: Option<bool>,
+) -> Result<Config, ConfigError> {
+	load_with_cli_sources_for_project(
+		Some(project_root),
+		user_path,
+		inline_sources,
+		cli_presets,
+		default_rules,
+	)
 }
 
 fn load_with_cli_sources_for_project(
 	project_root: Option<&Path>,
 	user_path: Option<&Path>,
 	inline_sources: &[String],
+	cli_presets: &[String],
 	default_rules: Option<bool>,
 ) -> Result<Config, ConfigError> {
 	let project = read_project_config(user_path, project_root)?;
@@ -552,7 +604,7 @@ fn load_with_cli_sources_for_project(
 			})
 			.unwrap_or(true)
 	});
-	load_with_project(project, include_defaults, inline)
+	load_with_project(project, include_defaults, cli_presets, inline)
 }
 
 fn parse_inline_configs(inline_sources: &[String]) -> Result<Vec<Config>, ConfigError> {
@@ -634,6 +686,7 @@ fn load_from_str_with_origin(
 			fragments: Vec::new(),
 		},
 		include_defaults,
+		&[],
 		Vec::new(),
 	)
 }
@@ -648,7 +701,7 @@ pub(crate) fn load_with_options(
 	let project_root = user_path.map(project_root_from_config_path);
 	let project = read_project_config(user_path, project_root)?;
 	let include_defaults = include_defaults_from_project(&project, include_defaults);
-	load_with_project(project, include_defaults, Vec::new())
+	load_with_project(project, include_defaults, &[], Vec::new())
 }
 
 struct ProjectConfig {
@@ -662,17 +715,47 @@ struct LoadedConfig {
 	source: Option<String>,
 }
 
+fn collect_active_presets(
+	project: &ProjectConfig,
+	cli_presets: &[String],
+	inline: &[Config],
+) -> Vec<String> {
+	let mut seen = HashSet::new();
+	let mut ordered = Vec::new();
+	let project_presets = project
+		.root
+		.as_ref()
+		.map(|loaded| loaded.config.presets.as_slice())
+		.unwrap_or(&[]);
+	for name in project_presets
+		.iter()
+		.chain(cli_presets.iter())
+		.chain(inline.iter().flat_map(|cfg| cfg.presets.iter()))
+	{
+		if seen.insert(name.as_str()) {
+			ordered.push(name.clone());
+		}
+	}
+	ordered
+}
+
 fn load_with_project(
 	project: ProjectConfig,
 	include_defaults: bool,
+	cli_presets: &[String],
 	inline: Vec<Config>,
 ) -> Result<Config, ConfigError> {
+	let active_presets = collect_active_presets(&project, cli_presets, &inline);
 	let mut cfg = if include_defaults {
 		load_default()?
 	} else {
 		Config::default()
 	};
 	cfg.default_rules = Some(include_defaults);
+	for preset_name in &active_presets {
+		let preset_cfg = presets::load_builtin_preset(preset_name)?;
+		merge_into(&mut cfg, preset_cfg);
+	}
 	if let Some(mut user) = project.root {
 		seed_rule_sources(&mut user.config, user.source_kind, user.source, None);
 		merge_into(&mut cfg, user.config);
@@ -687,6 +770,7 @@ fn load_with_project(
 		);
 		merge_into(&mut cfg, inline);
 	}
+	cfg.presets = active_presets;
 	rebuild_rule_sources(&mut cfg);
 	validate_scoped_rule_ids(&cfg, "<effective config>")?;
 	Ok(cfg)
@@ -908,6 +992,8 @@ fn merge_into(base: &mut Config, ov: Config) {
 	merge_lang(&mut base.markdown, ov.markdown);
 	merge_lang(&mut base.json, ov.json);
 	merge_lang(&mut base.yaml, ov.yaml);
+	merge_lang(&mut base.css, ov.css);
+	merge_lang(&mut base.html, ov.html);
 }
 
 fn merge_group(base: &mut WorkspaceGroupRules, ov: WorkspaceGroupRules) {
@@ -1552,6 +1638,8 @@ impl Config {
 			Lang::Markdown => &self.markdown,
 			Lang::Json => &self.json,
 			Lang::Yaml => &self.yaml,
+			Lang::Css => &self.css,
+			Lang::Html => &self.html,
 		}
 	}
 
@@ -1572,6 +1660,8 @@ impl Config {
 			Lang::Markdown => &mut self.markdown,
 			Lang::Json => &mut self.json,
 			Lang::Yaml => &mut self.yaml,
+			Lang::Css => &mut self.css,
+			Lang::Html => &mut self.html,
 		}
 	}
 

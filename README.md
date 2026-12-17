@@ -18,7 +18,7 @@
 It turns source files into stable symbol identities for inspecting code and
 enforcing architecture rules in hooks or CI.
 
-Supported languages: TypeScript / JavaScript / TSX / JSX, Astro, Rust, Java,
+Supported languages: TypeScript / JavaScript / TSX / JSX, Astro, CSS, HTML, Rust, Java,
 Python, Go, C, C#, SQL, PL/pgSQL, Markdown, JSON and YAML.
 
 Read the bundled guides offline with `code-moniker docs`,
@@ -48,6 +48,7 @@ extractor, not a replacement for each language compiler or type checker.
 | Go | Usable | No `go/types` semantic pass. |
 | SQL / PLpgSQL | Focused | Narrow dialect and no catalog-aware planner semantics. |
 | Markdown / JSON / YAML | Structural | Sections, keys and sequence items; no execution, alias expansion or cross-file link resolution. |
+| CSS / HTML | Structural | Stylesheet at-rules, rules and properties; HTML elements and attributes; no selector matching, cascade resolution or embedded script/style cross-file linkage. |
 | C | Usable | No compiler preprocessing or full type analysis. |
 
 Astro files have their own `astro.*` rules. The module moniker retains the
@@ -398,7 +399,9 @@ message = "Pick a function name that describes the behavior."
 '
 ```
 
-The merge order is defaults, project rules, discovered fragments, then each
+The merge order is embedded defaults, optional built-in presets
+(`presets = ["modern-web"]` or `--preset <NAME>`, see
+`code-moniker rules presets`), project rules, discovered fragments, then each
 `--rules-inline` overlay in command-line order. `--default-rules on|off`
 still wins over `default_rules` in files or inline TOML.
 

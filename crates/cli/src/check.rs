@@ -127,6 +127,7 @@ fn check_request_from_args(
 	}
 	let rules = RuleSetRequest::new(args.rules.clone(), DEFAULT_SCHEME)
 		.with_inline_rules(args.rules_inline.clone())
+		.with_presets(args.presets.clone())
 		.with_default_rules(DefaultRulesSelection::from_override(
 			args.default_rules.map(DefaultRules::enabled),
 		))

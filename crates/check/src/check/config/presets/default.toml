@@ -262,3 +262,15 @@ id       = "key-not-duplicated"
 severity = "warn"
 expr     = "name !~ '~[1-9][0-9]*$'"
 message  = "Repeated YAML mapping key `{name}` has the same source spelling as an earlier sibling."
+
+[[css.rule.where]]
+id       = "rule-not-empty"
+severity = "warn"
+expr     = "count(property) > 0 OR count(rule) > 0 OR count(at_rule) > 0"
+message  = "Empty CSS rule `{name}` contains no declarations or nested rules."
+
+[[html.attribute.where]]
+id       = "attribute-not-duplicated"
+severity = "warn"
+expr     = "name !~ '~[1-9][0-9]*$'"
+message  = "Repeated HTML attribute `{name}` on the same element is ignored by browsers."

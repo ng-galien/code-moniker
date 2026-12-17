@@ -158,6 +158,8 @@ fn scenario_file_lang(file: &super::ScenarioFile) -> anyhow::Result<Option<Lang>
 		"md" | "markdown" => Ok(Some(Lang::Markdown)),
 		"json" => Ok(Some(Lang::Json)),
 		"yaml" | "yml" => Ok(Some(Lang::Yaml)),
+		"css" => Ok(Some(Lang::Css)),
+		"html" | "htm" => Ok(Some(Lang::Html)),
 		"text" | "txt" => Ok(None),
 		_ => Ok(Some(path_to_lang(Path::new(&file.path))?)),
 	}

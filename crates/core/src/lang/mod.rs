@@ -3,9 +3,11 @@ pub mod build_manifest;
 pub mod c;
 pub mod callable;
 pub mod cs;
+pub mod css;
 mod document;
 pub mod extractor;
 pub mod go;
+pub mod html;
 pub mod java;
 pub mod json;
 pub mod kinds;
@@ -163,6 +165,8 @@ define_languages! {
 	Markdown => crate::lang::markdown::Lang,
 	Json => crate::lang::json::Lang,
 	Yaml => crate::lang::yaml::Lang,
+	Css => crate::lang::css::Lang,
+	Html => crate::lang::html::Lang,
 }
 
 impl Lang {

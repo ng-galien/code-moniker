@@ -45,8 +45,8 @@ pub use args::{
 	DaemonCommand, DaemonRootArgs, DaemonStartArgs, DaemonTargetArgs, DefaultRules, DiffArgs,
 	DocsArgs, ExtractArgs, GitRuntimeArgs, HookInstallArgs, LangsArgs, LangsFormat, LiveRefresh,
 	ManifestArgs, ManifestFormat, MonikerFormat, OutputFormat, OutputMode, QueryArgs, RulesArgs,
-	RulesCommand, RulesEvalArgs, RulesFileArgs, RulesLearnArgs, RulesLearnFormat, RulesShowArgs,
-	RulesShowFormat, ShapesArgs, StatsArgs, StatsFormat, ToolBackend, ToolFilesArgs,
+	RulesCommand, RulesEvalArgs, RulesFileArgs, RulesLearnArgs, RulesLearnFormat, RulesPresetsArgs,
+	RulesShowArgs, RulesShowFormat, ShapesArgs, StatsArgs, StatsFormat, ToolBackend, ToolFilesArgs,
 };
 pub use code_moniker_workspace::lang::{LangError, path_to_lang};
 pub use extract::{MatchSet, RefMatch};

@@ -7,7 +7,7 @@ use code_moniker_core::lang::Lang;
 #[derive(Debug, Error)]
 pub enum LangError {
 	#[error(
-		"unsupported file extension `.{0}` (known: ts/tsx/mts/cts/js/jsx/mjs/cjs, astro, rs, java, py/pyi, go, c/h, cs, sql/sql.in/plpgsql, md/markdown, json, yaml/yml)"
+		"unsupported file extension `.{0}` (known: ts/tsx/mts/cts/js/jsx/mjs/cjs, astro, rs, java, py/pyi, go, c/h, cs, sql/sql.in/plpgsql, md/markdown, json, yaml/yml, css, html/htm)"
 	)]
 	UnknownExtension(String),
 	#[error("file has no extension; cannot infer language")]
@@ -46,6 +46,8 @@ pub fn path_to_lang(path: &Path) -> Result<Lang, LangError> {
 		"md" | "markdown" => Ok(Lang::Markdown),
 		"json" => Ok(Lang::Json),
 		"yaml" | "yml" => Ok(Lang::Yaml),
+		"css" => Ok(Lang::Css),
+		"html" | "htm" => Ok(Lang::Html),
 		other => Err(LangError::UnknownExtension(other.to_string())),
 	}
 }
@@ -95,6 +97,11 @@ mod tests {
 		assert_eq!(dispatch("a.c").unwrap(), Lang::C);
 		assert_eq!(dispatch("a.h").unwrap(), Lang::C);
 		assert_eq!(dispatch("a.cs").unwrap(), Lang::Cs);
+		assert_eq!(dispatch("a.css").unwrap(), Lang::Css);
+		assert_eq!(dispatch("a.CSS").unwrap(), Lang::Css);
+		assert_eq!(dispatch("a.html").unwrap(), Lang::Html);
+		assert_eq!(dispatch("a.htm").unwrap(), Lang::Html);
+		assert_eq!(dispatch("a.HTM").unwrap(), Lang::Html);
 	}
 
 	#[test]

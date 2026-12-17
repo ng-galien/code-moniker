@@ -765,6 +765,8 @@ fn stateless_syntax_parse_accepts_document_formats() {
 		("markdown", "# Guide\n", "atx_heading"),
 		("json", "{\"port\":80}", "pair"),
 		("yaml", "port: 80\n", "block_mapping_pair"),
+		("css", ":root { --accent: #00a99d; }\n", "rule_set"),
+		("html", "<main><h1>Hi</h1></main>\n", "element"),
 	] {
 		let response = daemon.handle_protocol(ProtocolRequest::Query(Box::new(QueryRequest::new(
 			Query::SyntaxParse(code_moniker_query::SyntaxParseQuery {

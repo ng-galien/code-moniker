@@ -10,7 +10,7 @@ use serde::Serialize;
 
 use crate::args::{
 	DefaultRules, RulesArgs, RulesCommand, RulesEvalArgs, RulesFileArgs, RulesLearnArgs,
-	RulesLearnFormat, RulesShowArgs, RulesShowFormat,
+	RulesLearnFormat, RulesPresetsArgs, RulesShowArgs, RulesShowFormat,
 };
 use crate::presentation::rules as rules_presentation;
 use check::{
@@ -27,6 +27,7 @@ pub fn run<W1: Write, W2: Write>(args: &RulesArgs, stdout: &mut W1, stderr: &mut
 		RulesCommand::Disable(args) => set_default_rules(args, false, stdout),
 		RulesCommand::Enable(args) => set_default_rules(args, true, stdout),
 		RulesCommand::Show(args) => show(args, stdout),
+		RulesCommand::Presets(args) => presets(args, stdout),
 		RulesCommand::Learn(args) => learn(args, stdout),
 		RulesCommand::Eval(args) => eval(args, stdout),
 	};
@@ -68,19 +69,31 @@ fn eval<W: Write>(args: &RulesEvalArgs, stdout: &mut W) -> anyhow::Result<()> {
 		)
 	})?;
 	let rules = ruleset_request(
-		Some(args.rules.clone()),
+		args.rules.clone(),
 		args.default_rules,
 		args.profile.as_deref(),
-	);
+	)
+	.with_presets(args.presets.clone());
 	let source = read_source(args.source.as_deref())?;
 	let anchor = args
 		.source
 		.clone()
 		.unwrap_or_else(|| PathBuf::from(format!("sample.{}", lang.tag())));
 	let source_report = rules.check_source(&source, &anchor, lang, false)?;
+	let rules_file = args
+		.rules
+		.as_ref()
+		.map(|path| path.display().to_string())
+		.unwrap_or_else(|| {
+			args.presets
+				.iter()
+				.map(|name| format!("preset:{name}"))
+				.collect::<Vec<_>>()
+				.join(", ")
+		});
 	let report = EvalReport {
 		lang: lang.tag().to_string(),
-		rules_file: args.rules.display().to_string(),
+		rules_file,
 		total_rules: source_report.rules.len(),
 		total_violations: source_report.violations.len(),
 		rules: source_report.rules,
@@ -599,6 +612,174 @@ fn learn_text_body(body: &str) -> String {
 	rendered
 }
 
+fn presets<W: Write>(args: &RulesPresetsArgs, stdout: &mut W) -> anyhow::Result<()> {
+	match args.name.as_deref() {
+		Some(name) => write_preset_detail(name, args.format, stdout),
+		None => write_preset_index(args.format, stdout),
+	}
+}
+
+#[derive(Serialize)]
+struct PresetIndexReport {
+	presets: Vec<PresetSummary>,
+}
+
+#[derive(Serialize)]
+struct PresetSummary {
+	name: String,
+	summary: String,
+	languages: Vec<String>,
+	distinct_rules: usize,
+	compiled_rows: usize,
+}
+
+#[derive(Serialize)]
+struct PresetDetailReport {
+	name: String,
+	summary: String,
+	languages: Vec<String>,
+	distinct_rules: usize,
+	compiled_rows: usize,
+	rules: Vec<PresetRuleSummary>,
+}
+
+#[derive(Serialize)]
+struct PresetRuleSummary {
+	id: String,
+	severity: String,
+	languages: Vec<String>,
+	domains: Vec<String>,
+	expr: String,
+	#[serde(skip_serializing_if = "Option::is_none")]
+	message: Option<String>,
+	#[serde(skip_serializing_if = "Option::is_none")]
+	rationale: Option<String>,
+}
+
+fn load_preset_rules(name: &str) -> anyhow::Result<(usize, Vec<ShowRuleDetail>)> {
+	let request = check::RuleSetRequest::new(None, crate::DEFAULT_SCHEME)
+		.with_default_rules(check::DefaultRulesSelection::Disabled)
+		.with_presets(vec![name.to_string()]);
+	let corpus = check::compiled_rule_corpus(&request, Lang::ALL.iter().copied())?;
+	let compiled_rows = corpus.len();
+	let rules = aggregate_effective_rules(corpus, false);
+	Ok((compiled_rows, rules))
+}
+
+fn write_preset_index<W: Write>(format: RulesShowFormat, stdout: &mut W) -> anyhow::Result<()> {
+	let mut presets = Vec::new();
+	for preset in check::builtin_presets() {
+		let (compiled_rows, rules) = load_preset_rules(preset.name)?;
+		presets.push(PresetSummary {
+			name: preset.name.to_string(),
+			summary: preset.summary.to_string(),
+			languages: preset.languages.iter().map(|l| (*l).to_string()).collect(),
+			distinct_rules: rules.len(),
+			compiled_rows,
+		});
+	}
+	let report = PresetIndexReport { presets };
+	match format {
+		RulesShowFormat::Json => {
+			serde_json::to_writer_pretty(&mut *stdout, &report)?;
+			stdout.write_all(b"\n")?;
+		}
+		RulesShowFormat::Text => {
+			writeln!(stdout, "# Built-in optional rule presets\n")?;
+			for preset in &report.presets {
+				writeln!(
+					stdout,
+					"- `{}` ({} rule(s), {}): {}",
+					preset.name,
+					preset.distinct_rules,
+					preset.languages.join(", "),
+					preset.summary
+				)?;
+			}
+			writeln!(
+				stdout,
+				"\nEnable in `.code-moniker.toml` with `presets = [\"<name>\"]`, or ad hoc with `code-moniker check <PATH> --preset <name>`."
+			)?;
+			writeln!(
+				stdout,
+				"Inspect one preset with `code-moniker rules presets <name>`."
+			)?;
+		}
+	}
+	Ok(())
+}
+
+fn write_preset_detail<W: Write>(
+	name: &str,
+	format: RulesShowFormat,
+	stdout: &mut W,
+) -> anyhow::Result<()> {
+	let Some(preset) = check::builtin_preset(name) else {
+		bail!(
+			"unknown preset `{name}` (available: {})",
+			check::available_preset_names()
+		);
+	};
+	let (compiled_rows, details) = load_preset_rules(preset.name)?;
+	let rules = details
+		.into_iter()
+		.map(|rule| PresetRuleSummary {
+			id: rule.id,
+			severity: rule.severity,
+			languages: rule.languages,
+			domains: rule.domains,
+			expr: rule.effective_expr,
+			message: rule.message,
+			rationale: rule.rationale,
+		})
+		.collect::<Vec<_>>();
+	let report = PresetDetailReport {
+		name: preset.name.to_string(),
+		summary: preset.summary.to_string(),
+		languages: preset.languages.iter().map(|l| (*l).to_string()).collect(),
+		distinct_rules: rules.len(),
+		compiled_rows,
+		rules,
+	};
+	match format {
+		RulesShowFormat::Json => {
+			serde_json::to_writer_pretty(&mut *stdout, &report)?;
+			stdout.write_all(b"\n")?;
+		}
+		RulesShowFormat::Text => {
+			writeln!(stdout, "# Preset `{}`\n", report.name)?;
+			writeln!(stdout, "{}\n", report.summary)?;
+			writeln!(stdout, "- languages: {}", report.languages.join(", "))?;
+			writeln!(
+				stdout,
+				"- rules: {} distinct ({} compiled rows)",
+				report.distinct_rules, report.compiled_rows
+			)?;
+			writeln!(
+				stdout,
+				"- enable: `presets = [\"{}\"]` or `--preset {}`\n",
+				report.name, report.name
+			)?;
+			for rule in &report.rules {
+				writeln!(
+					stdout,
+					"- `{}` [{}] ({})",
+					rule.id,
+					rule.severity,
+					rule.languages.join(", ")
+				)?;
+				if let Some(message) = &rule.message {
+					writeln!(stdout, "  - message: {}", one_line(message))?;
+				}
+				if let Some(rationale) = &rule.rationale {
+					writeln!(stdout, "  - rationale: {}", one_line(rationale))?;
+				}
+			}
+		}
+	}
+	Ok(())
+}
+
 fn show<W: Write>(args: &RulesShowArgs, stdout: &mut W) -> anyhow::Result<()> {
 	let root = args
 		.root
@@ -608,6 +789,7 @@ fn show<W: Write>(args: &RulesShowArgs, stdout: &mut W) -> anyhow::Result<()> {
 	let rules_file = path.display().to_string();
 	let request = ruleset_request(Some(path), args.default_rules, args.profile.as_deref())
 		.with_inline_rules(args.rules_inline.clone())
+		.with_presets(args.presets.clone())
 		.with_project_root(root.as_path());
 	let cfg = request.load_config()?;
 	validate_show_filters(args, cfg.rules.taxonomy.as_ref())?;
@@ -639,6 +821,7 @@ fn show<W: Write>(args: &RulesShowArgs, stdout: &mut W) -> anyhow::Result<()> {
 	let report = ShowReport {
 		rules_file,
 		default_rules: cfg.default_rules.unwrap_or(true),
+		presets: cfg.presets.clone(),
 		exclude: ShowExclude {
 			uris: cfg.exclude.uris.to_vec(),
 		},
@@ -674,6 +857,8 @@ fn show<W: Write>(args: &RulesShowArgs, stdout: &mut W) -> anyhow::Result<()> {
 struct ShowReport {
 	rules_file: String,
 	default_rules: bool,
+	#[serde(skip_serializing_if = "Vec::is_empty")]
+	presets: Vec<String>,
 	exclude: ShowExclude,
 	fragments: Vec<ShowFragment>,
 	profile: Option<String>,
@@ -812,6 +997,7 @@ fn validate_show_filters(
 		"project",
 		"fragment",
 		"embedded_default",
+		"embedded_preset",
 		"external",
 		"inline",
 	];

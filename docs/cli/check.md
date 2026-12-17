@@ -4,13 +4,14 @@
 one directory.
 
 ```sh
-code-moniker check <PATH> [--file <PATH>]... [--rules <PATH>] [--rules-inline <TOML>]... [--default-rules on|off] [--format text|json|codex-hook] [--profile <NAME>] [--report] [--max-violations <N>]
+code-moniker check <PATH> [--file <PATH>]... [--rules <PATH>] [--rules-inline <TOML>]... [--preset <NAME>]... [--default-rules on|off] [--format text|json|codex-hook] [--profile <NAME>] [--report] [--max-violations <N>]
 code-moniker rules init [ROOT] [--rules <PATH>]
 code-moniker rules disable [ROOT] [--rules <PATH>]
 code-moniker rules enable [ROOT] [--rules <PATH>]
-code-moniker rules show [ROOT] [--rules <PATH>] [--rules-inline <TOML>]... [--profile <NAME>] [--default-rules on|off] [--pattern <PATTERN>]... [--component <COMPONENT>]... [--origin <ORIGIN>]... [--rule <ID>] [--details [--by-language] [--limit <N>] [--offset <N>]] [--format text|json]
+code-moniker rules show [ROOT] [--rules <PATH>] [--rules-inline <TOML>]... [--preset <NAME>]... [--profile <NAME>] [--default-rules on|off] [--pattern <PATTERN>]... [--component <COMPONENT>]... [--origin <ORIGIN>]... [--rule <ID>] [--details [--by-language] [--limit <N>] [--offset <N>]] [--format text|json]
+code-moniker rules presets [NAME] [--format text|json]
 code-moniker rules learn [TOPIC] [--format text|json]
-code-moniker rules eval --rules <PATH> --lang <TAG> [--profile <NAME>] [--default-rules on|off] [--format text|json] [FILE]
+code-moniker rules eval [--rules <PATH>] [--preset <NAME>]... --lang <TAG> [--profile <NAME>] [--default-rules on|off] [--format text|json] [FILE]
 code-moniker agent install --client <codex|claude|gemini> [ROOT] --components hooks [--profile <NAME>] [--check-scope <PATH>] [--max-violations <N>]
 ```
 
@@ -455,6 +456,43 @@ code-moniker check . --default-rules off
 An explicit command-line `--default-rules on` or `--default-rules off` wins
 for that invocation. The `rules enable` / `rules disable` commands do not
 touch `[profiles.*]`; they only update the top-level `default_rules` flag.
+
+### Optional built-in presets
+
+The binary also ships optional reference rule libraries that are **off by
+default** until opted into. List or inspect them with:
+
+```sh
+code-moniker rules presets
+code-moniker rules presets modern-web
+code-moniker rules presets modern-web --format json
+```
+
+Enable one or more presets persistently in `.code-moniker.toml`:
+
+```toml
+presets = ["modern-web"]
+```
+
+Or ad hoc for a single command invocation (repeatable on `check`, `rules show`,
+and `rules eval`):
+
+```sh
+code-moniker check src/ --preset modern-web
+code-moniker rules show . --preset modern-web --origin embedded_preset --details
+code-moniker rules eval --lang css --preset modern-web --default-rules off src/index.css
+```
+
+Presets merge right after embedded defaults and **before** project rules,
+fragments, and `--rules-inline` overlays, so a project can override any preset
+rule by redefining its `id` in `.code-moniker.toml` or disable it through a
+named `[profiles.<name>]`. Rules contributed by a preset carry origin
+`embedded_preset` (source `preset:<name>`).
+
+Available built-in presets:
+
+- `modern-web`: Modern Web Guidance static guardrails for HTML, CSS,
+  JS/TS/JSX/TSX, and legacy browser packages.
 
 ### Global exclusions
 

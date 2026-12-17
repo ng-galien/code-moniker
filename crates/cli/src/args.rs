@@ -409,9 +409,11 @@ pub enum RulesCommand {
 	#[command(about = "Enable embedded default rules in .code-moniker.toml.")]
 	Enable(RulesFileArgs),
 	#[command(
-		about = "Summarize or inspect effective rules after defaults, overlays, and profile."
+		about = "Summarize or inspect effective rules after defaults, presets, overlays, and profile."
 	)]
 	Show(RulesShowArgs),
+	#[command(about = "List or inspect optional built-in rule presets embedded in this binary.")]
+	Presets(RulesPresetsArgs),
 	#[command(about = "Browse progressive documentation for rules, languages, and architecture.")]
 	Learn(RulesLearnArgs),
 	#[command(about = "Evaluate a rules TOML fragment against a source file or stdin.")]
@@ -476,6 +478,14 @@ pub struct RulesShowArgs {
 	pub rules_inline: Vec<String>,
 
 	#[arg(
+		long = "preset",
+		value_name = "NAME",
+		action = ArgAction::Append,
+		help = "apply an optional built-in rule preset (see `code-moniker rules presets`); repeatable"
+	)]
+	pub presets: Vec<String>,
+
+	#[arg(
 		long,
 		value_name = "PATTERN",
 		help = "keep rules classified with this declared pattern; repeatable"
@@ -499,7 +509,7 @@ pub struct RulesShowArgs {
 	#[arg(
 		long,
 		value_name = "ORIGIN",
-		help = "keep one origin: project, fragment, embedded_default, external, or inline; repeatable"
+		help = "keep one origin: project, fragment, embedded_default, embedded_preset, external, or inline; repeatable"
 	)]
 	pub origin: Vec<String>,
 
@@ -531,6 +541,23 @@ pub struct RulesShowArgs {
 }
 
 #[derive(Debug, ClapArgs)]
+pub struct RulesPresetsArgs {
+	#[arg(
+		value_name = "NAME",
+		help = "optional preset name to inspect in detail; omit to list every built-in preset"
+	)]
+	pub name: Option<String>,
+
+	#[arg(
+		long,
+		value_enum,
+		default_value_t = RulesShowFormat::Text,
+		help = "output format"
+	)]
+	pub format: RulesShowFormat,
+}
+
+#[derive(Debug, ClapArgs)]
 pub struct RulesLearnArgs {
 	#[arg(
 		value_name = "TOPIC",
@@ -552,14 +579,23 @@ pub struct RulesEvalArgs {
 	#[arg(
 		long,
 		value_name = "PATH",
+		required_unless_present = "presets",
 		help = "rules TOML to evaluate: a real .code-moniker.toml fragment (rules, aliases, profiles)"
 	)]
-	pub rules: PathBuf,
+	pub rules: Option<PathBuf>,
+
+	#[arg(
+		long = "preset",
+		value_name = "NAME",
+		action = ArgAction::Append,
+		help = "apply an optional built-in rule preset (see `code-moniker rules presets`); repeatable"
+	)]
+	pub presets: Vec<String>,
 
 	#[arg(
 		long,
 		value_name = "TAG",
-		help = "language tag of the sample, for example rs, ts, py, go, java, cs, sql"
+		help = "language tag of the sample, for example rs, ts, py, go, java, cs, sql, css, html"
 	)]
 	pub lang: String,
 
@@ -700,6 +736,14 @@ pub struct CheckArgs {
 		help = "inline TOML rules overlay; repeatable and merged after --rules fragments"
 	)]
 	pub rules_inline: Vec<String>,
+
+	#[arg(
+		long = "preset",
+		value_name = "NAME",
+		action = ArgAction::Append,
+		help = "apply an optional built-in rule preset (see `code-moniker rules presets`); repeatable"
+	)]
+	pub presets: Vec<String>,
 
 	#[arg(long, value_enum, default_value_t = CheckFormat::Text)]
 	pub format: CheckFormat,

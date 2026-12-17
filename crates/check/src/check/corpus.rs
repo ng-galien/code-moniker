@@ -20,6 +20,7 @@ pub struct RuleOrigin {
 #[serde(rename_all = "snake_case")]
 pub enum RuleOriginKind {
 	EmbeddedDefault,
+	EmbeddedPreset,
 	Project,
 	Fragment,
 	External,
@@ -30,6 +31,7 @@ impl RuleOriginKind {
 	pub const fn as_str(self) -> &'static str {
 		match self {
 			Self::EmbeddedDefault => "embedded_default",
+			Self::EmbeddedPreset => "embedded_preset",
 			Self::Project => "project",
 			Self::Fragment => "fragment",
 			Self::External => "external",
@@ -560,6 +562,7 @@ fn rule_origin(source: &RuleSource) -> RuleOrigin {
 	RuleOrigin {
 		kind: match source.kind {
 			RuleSourceKind::EmbeddedDefault => RuleOriginKind::EmbeddedDefault,
+			RuleSourceKind::EmbeddedPreset => RuleOriginKind::EmbeddedPreset,
 			RuleSourceKind::Project => RuleOriginKind::Project,
 			RuleSourceKind::Fragment => RuleOriginKind::Fragment,
 			RuleSourceKind::External => RuleOriginKind::External,

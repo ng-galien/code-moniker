@@ -14,8 +14,10 @@ pub use check::command::{
 	check_project_workspace, check_source_with_config, compiled_rule_corpus,
 	compiled_specs_with_config,
 };
-pub use check::config::RuleTaxonomy;
-pub use check::config::{Config, RuleSeverity, load_with_cli_default_rules, load_with_overrides};
+pub use check::config::{
+	BuiltinPreset, Config, RuleSeverity, RuleTaxonomy, available_preset_names, builtin_preset,
+	builtin_presets, load_with_cli_default_rules, load_with_overrides,
+};
 pub use check::corpus::{
 	RuleAliasUsage, RuleClassification, RuleClassificationStatus, RuleCorpusAnalysis,
 	RuleCorpusDiagnostic, RuleCorpusDiagnosticCategory, RuleCorpusDiagnosticCode,

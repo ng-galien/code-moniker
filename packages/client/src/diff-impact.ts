@@ -746,6 +746,7 @@ export function sourceLanguageForPath(path: string): string | null {
 		".rs": "rs", ".java": "java", ".py": "python", ".pyi": "python", ".go": "go",
 		".c": "c", ".h": "c", ".cs": "cs", ".sql": "sql",
 		".md": "markdown", ".markdown": "markdown", ".json": "json", ".yaml": "yaml", ".yml": "yaml",
+		".css": "css", ".html": "html", ".htm": "html",
 		".plpgsql": "sql",
 	} as Record<string, string>)[path.toLowerCase().endsWith(".sql.in") ? ".sql" : extname(path).toLowerCase()] ?? null;
 }

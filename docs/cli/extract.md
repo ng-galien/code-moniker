@@ -258,20 +258,22 @@ code-moniker stats src
 
 ## Document and data formats
 
-Markdown, JSON and YAML use the same extraction, symbol search, source-set,
+Markdown, JSON, YAML, CSS and HTML use the same extraction, symbol search, source-set,
 syntax parsing and rule APIs as the programming languages. Extension matching
 is case-insensitive. Their file root retains the full filename (including its
-extension), so `config.yaml` and `config.yml` remain distinct.
+extension), so `config.yaml` and `config.yml`, or `index.html` and `index.htm`, remain distinct.
 
 | Format | Definitions |
 | --- | --- |
 | Markdown | `section` for ATX and Setext headings; `code_block` for fenced/indented code; `link_definition` for reference-style link declarations |
 | JSON | `key` for object members; `item` for each array element |
 | YAML | `document` for each document; `key` for mappings; `item` for sequence entries |
+| CSS | `at_rule` for `@media`/`@layer`/`@container`/`@import`/`@keyframes`/`@supports`/`@property`/`@scope` and other at-rules; `rule` for selector rule sets and keyframe blocks; `property` for declarations (including `--*` custom properties) |
+| HTML | `element` for elements (including `<script>` and `<style>`); `attribute` for opening-tag attributes |
 
-`section`, `document`, `key` and `item` have shape `namespace`: they own nested
+`section`, `document`, `key`, `item`, `at_rule`, `rule` and `element` have shape `namespace`: they own nested
 content, independently of whether a data value is scalar or a collection.
-`code_block` and `link_definition` have shape `value`. No access visibility or
+`code_block`, `link_definition`, `property` and `attribute` have shape `value`. No access visibility or
 semantic reference edges are inferred for these formats.
 
 Sections use the trimmed heading source (inline markup is retained), nested
@@ -301,12 +303,15 @@ For example:
 lang:markdown/module:README.md/section:Guide/section:Setup
 lang:json/module:config.json/key:server/key:ports/item:0
 lang:yaml/module:config.yml/document:0/key:server/key:port
+lang:css/module:theme.css/at_rule:`@layer base`/rule::root/property:--accent
+lang:html/module:index.html/element:html/element:head/element:meta/attribute:name
 ```
 
-Rules can target `[markdown.section]`, `[json.key]`, `[yaml.key]`, and the other
-listed kinds, including through rule fragments and profiles. The default preset
-warns about empty Markdown headings and repeated sibling JSON/YAML keys (YAML
-compares source spelling). It imposes no key-naming convention. Existing build
+Rules can target `[markdown.section]`, `[json.key]`, `[yaml.key]`, `[css.at_rule]`, `[css.rule]`,
+`[css.property]`, `[html.element]`, `[html.attribute]`, and the other
+listed kinds, including through rule fragments, profiles, and the `ast` domain. The default preset
+warns about empty Markdown headings, repeated sibling JSON/YAML keys (YAML
+compares source spelling), empty CSS rules, and repeated attributes on the same HTML element. It imposes no key-naming convention. Existing build
 manifest analysis (for example `package.json`) continues independently of these
 structural definitions. Rendering Markdown, JSON Schema validation, YAML
 execution, embedded-code extraction and cross-file link resolution are outside

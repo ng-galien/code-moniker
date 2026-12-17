@@ -73,6 +73,10 @@ struct RawFragmentConfig {
 	#[serde(default)]
 	yaml: LangRules,
 	#[serde(default)]
+	css: LangRules,
+	#[serde(default)]
+	html: LangRules,
+	#[serde(default)]
 	views: Vec<toml::Value>,
 }
 
@@ -84,6 +88,7 @@ impl RawFragmentConfig {
 	fn into_config(self) -> Config {
 		Config {
 			default_rules: None,
+			presets: Vec::new(),
 			rules: Default::default(),
 			telemetry: None,
 			aliases: self.aliases,
@@ -107,6 +112,8 @@ impl RawFragmentConfig {
 			markdown: self.markdown,
 			json: self.json,
 			yaml: self.yaml,
+			css: self.css,
+			html: self.html,
 			views: self.views,
 			profiles: HashMap::new(),
 			fragments: Vec::new(),

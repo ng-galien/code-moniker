@@ -1,7 +1,7 @@
 use code_moniker_core::core::code_graph::CodeGraph;
 use code_moniker_core::core::moniker::MonikerBuilder;
 use code_moniker_core::core::uri::to_uri;
-use code_moniker_core::lang::{LangExtractor, assert_conformance, json, markdown, yaml};
+use code_moniker_core::lang::{LangExtractor, assert_conformance, css, html, json, markdown, yaml};
 
 fn extract<E: LangExtractor<Presets = ()>>(path: &str, source: &str) -> CodeGraph {
 	let anchor = MonikerBuilder::new().project(b"test").build();
@@ -151,6 +151,32 @@ fn documents_handle_empty_scalar_malformed_and_unicode_inputs() {
 	] {
 		extract::<markdown::Lang>("x.md", source);
 	}
+	for source in [
+		"",
+		"/* only a comment */",
+		":root { --a: 1; }",
+		".broken { color:",
+		"@media (min-width: 600px) { .card { gap: 1rem; } }",
+		"@keyframes spin { from { opacity: 0; } to { opacity: 1; } }",
+	] {
+		extract::<css::Lang>("x.css", source);
+	}
+	for source in [
+		"",
+		"<!doctype html>",
+		"<!-- comment -->",
+		"<div><span>hi</span>",
+		"<img src='a.png' alt='é' /><br>",
+		"<script>if (a < b) {}</script><style>.a { color: red; }</style>",
+	] {
+		extract::<html::Lang>("x.html", source);
+	}
+	assert!(
+		<css::Lang as LangExtractor>::parse("x.css", ".broken { color:")
+			.primary()
+			.root_node()
+			.has_error()
+	);
 	assert!(
 		<json::Lang as LangExtractor>::parse("x.json", "{\"x\":")
 			.primary()
@@ -170,6 +196,111 @@ fn format_alias_files_have_distinct_roots() {
 	let first = extract::<yaml::Lang>("dir/config.yaml", "x: 1");
 	let second = extract::<yaml::Lang>("dir/config.yml", "x: 1");
 	assert_ne!(first.root(), second.root());
+	let html_long = extract::<html::Lang>("dir/index.html", "<main></main>");
+	let html_short = extract::<html::Lang>("dir/index.htm", "<main></main>");
+	assert_ne!(html_long.root(), html_short.root());
+}
+
+#[test]
+fn css_at_rules_rules_properties_nesting_and_duplicates() {
+	let source = concat!(
+		"@import url(\"https://example.org/font.css\");\n",
+		"@layer base {\n",
+		"  :root {\n",
+		"    --accent: #00a99d;\n",
+		"    height: 100vh;\n",
+		"    height: 100dvh;\n",
+		"  }\n",
+		"}\n",
+		"@media (prefers-reduced-motion: reduce) {\n",
+		"  .card,\n",
+		"  .panel {\n",
+		"    transition: none;\n",
+		"  }\n",
+		"}\n",
+		"@keyframes fade {\n",
+		"  from { opacity: 0; }\n",
+		"  to { opacity: 1; }\n",
+		"}\n",
+	);
+	let graph = extract::<css::Lang>("styles/theme.css", source);
+	let names = uris(&graph);
+	for suffix in [
+		"/module:theme.css/at_rule:`@import url(\"https://example.org/font.css\")`",
+		"/at_rule:`@layer base`/rule::root/property:--accent",
+		"/at_rule:`@layer base`/rule::root/property:height",
+		"/at_rule:`@layer base`/rule::root/property:height~2",
+		"/at_rule:`@media (prefers-reduced-motion: reduce)`/rule:`.card, .panel`/property:transition",
+		"/at_rule:`@keyframes fade`/rule:from/property:opacity",
+		"/at_rule:`@keyframes fade`/rule:to/property:opacity",
+	] {
+		assert!(
+			names.iter().any(|n| n.ends_with(suffix)),
+			"missing {suffix}: {names:?}"
+		);
+	}
+	assert_eq!(graph.defs().filter(|d| d.kind == b"at_rule").count(), 4);
+	assert_eq!(graph.defs().filter(|d| d.kind == b"rule").count(), 4);
+	assert_eq!(graph.defs().filter(|d| d.kind == b"property").count(), 6);
+	let accent = graph
+		.defs()
+		.find(|d| to_uri(&d.moniker, &Default::default()).ends_with("/property:--accent"))
+		.unwrap();
+	let (start, end) = accent.position.unwrap();
+	assert_eq!(&source[start as usize..end as usize], "--accent: #00a99d;");
+	assert_eq!(
+		uris(&extract::<css::Lang>("styles/theme.css", source)),
+		names
+	);
+}
+
+#[test]
+fn html_elements_attributes_script_style_and_duplicates() {
+	let source = concat!(
+		"<!doctype html>\n",
+		"<HTML lang=\"fr\">\n",
+		"  <head>\n",
+		"    <meta charset=\"UTF-8\" />\n",
+		"    <meta name=\"color-scheme\" content=\"light dark\" />\n",
+		"    <style>.a { color: red; }</style>\n",
+		"    <script type=\"module\" src=\"/app.js\"></script>\n",
+		"  </head>\n",
+		"  <body>\n",
+		"    <main id=\"app\">\n",
+		"      <img src=\"/hero.webp\" alt=\"Hero\" alt=\"Dup\" loading=\"lazy\" />\n",
+		"    </main>\n",
+		"  </body>\n",
+		"</HTML>\n",
+	);
+	let graph = extract::<html::Lang>("public/index.html", source);
+	let names = uris(&graph);
+	for suffix in [
+		"/module:index.html/element:html/attribute:lang",
+		"/element:html/element:head/element:meta/attribute:charset",
+		"/element:html/element:head/element:meta~2/attribute:name",
+		"/element:html/element:head/element:meta~2/attribute:content",
+		"/element:html/element:head/element:style",
+		"/element:html/element:head/element:script/attribute:type",
+		"/element:html/element:head/element:script/attribute:src",
+		"/element:html/element:body/element:main/element:img/attribute:alt",
+		"/element:html/element:body/element:main/element:img/attribute:alt~2",
+	] {
+		assert!(
+			names.iter().any(|n| n.ends_with(suffix)),
+			"missing {suffix}: {names:?}"
+		);
+	}
+	assert_eq!(graph.defs().filter(|d| d.kind == b"element").count(), 9);
+	let lang = graph
+		.defs()
+		.find(|d| to_uri(&d.moniker, &Default::default()).ends_with("/attribute:lang"))
+		.unwrap();
+	let (start, end) = lang.position.unwrap();
+	assert_eq!(&source[start as usize..end as usize], "lang=\"fr\"");
+	assert_eq!(
+		uris(&extract::<html::Lang>("public/index.html", source)),
+		names
+	);
 }
 
 #[test]
@@ -221,5 +352,15 @@ proptest::proptest! {
 	#[test]
 	fn arbitrary_markdown_text_preserves_graph_conformance(source in ".{0,256}") {
 		extract::<markdown::Lang>("random.md", &source);
+	}
+
+	#[test]
+	fn arbitrary_css_text_preserves_graph_conformance(source in ".{0,256}") {
+		extract::<css::Lang>("random.css", &source);
+	}
+
+	#[test]
+	fn arbitrary_html_text_preserves_graph_conformance(source in ".{0,256}") {
+		extract::<html::Lang>("random.html", &source);
 	}
 }

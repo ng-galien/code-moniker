@@ -39,6 +39,8 @@ tree-sitter-language   = { workspace = true }
 tree-sitter-json       = { workspace = true }
 tree-sitter-yaml       = { workspace = true }
 tree-sitter-md         = { workspace = true }
+tree-sitter-css        = { workspace = true }
+tree-sitter-html       = { workspace = true }
 
 # Manifest parsers for the build/* primitives.
 toml       = { workspace = true }

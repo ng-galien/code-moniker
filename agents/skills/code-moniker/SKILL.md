@@ -55,7 +55,8 @@ relevant learn corpus changed.
 | Distribution measures | `code-moniker rules learn aggregates` | Numeric aggregates, dispersion, entropy, and mode |
 | Moniker relationships | `code-moniker rules learn relations` | Ancestor, descendant, and binding relation operators |
 | Structural directives | `code-moniker rules learn directives` | Layout, correlated-existence, and moniker-segment directives |
-| Rule-set selection | `code-moniker rules learn profiles` | Defaults, profiles, warning severity, and suppressions |
+| Rule-set selection | `code-moniker rules learn profiles` | Defaults, built-in presets, profiles, warning severity, and suppressions |
+| Optional built-in presets | `code-moniker rules presets` | Built-in reference rule libraries embedded in the binary (for example `modern-web`) |
 | Indexed Query DSL | `code-moniker query 'query.describe'` | Live verbs, fields, defaults, constraints, pagination, projections, and preferred MCP tools |
 
 Language, framework, architecture-pattern, and workspace recipes are discovered

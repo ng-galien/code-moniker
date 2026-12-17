@@ -135,6 +135,22 @@ pub fn extract_with_document(
 			&(),
 			&document,
 		),
+		Lang::Css => extract_parsed::<code_moniker_core::lang::css::Lang>(
+			uri,
+			source,
+			&anchor,
+			deep,
+			&(),
+			&document,
+		),
+		Lang::Html => extract_parsed::<code_moniker_core::lang::html::Lang>(
+			uri,
+			source,
+			&anchor,
+			deep,
+			&(),
+			&document,
+		),
 		Lang::Sql => extract_parsed::<code_moniker_core::lang::sql::Lang>(
 			uri,
 			source,
@@ -221,6 +237,8 @@ mod tests {
 			(Lang::C, "src/tools/read.c", ""),
 			(Lang::Cs, "src/tools/Read.cs", ""),
 			(Lang::Sql, "db/tools/read.sql", ""),
+			(Lang::Css, "styles/theme.css", ""),
+			(Lang::Html, "public/index.html", ""),
 			(
 				Lang::Java,
 				"src/main/java/app/tools/Read.java",

@@ -573,6 +573,7 @@ impl DefaultRulesSelection {
 pub struct RuleSetRequest {
 	pub rules: Option<PathBuf>,
 	pub inline_rules: Vec<String>,
+	pub presets: Vec<String>,
 	pub default_rules: DefaultRulesSelection,
 	pub profile: Option<String>,
 	pub scheme: String,
@@ -584,6 +585,7 @@ impl RuleSetRequest {
 		Self {
 			rules,
 			inline_rules: Vec::new(),
+			presets: Vec::new(),
 			default_rules: DefaultRulesSelection::Config,
 			profile: None,
 			scheme: scheme.into(),
@@ -602,6 +604,11 @@ impl RuleSetRequest {
 
 	pub fn with_inline_rules(mut self, inline_rules: Vec<String>) -> Self {
 		self.inline_rules = inline_rules;
+		self
+	}
+
+	pub fn with_presets(mut self, presets: Vec<String>) -> Self {
+		self.presets = presets;
 		self
 	}
 
@@ -625,16 +632,18 @@ impl RuleSetRequest {
 
 	pub fn load_config(&self) -> anyhow::Result<check::Config> {
 		let mut cfg = if let Some(project_root) = &self.project_root {
-			config::load_project_with_cli_sources(
+			config::load_project_with_cli_sources_and_presets(
 				project_root,
 				self.rules_path(),
 				&self.inline_rules,
+				&self.presets,
 				self.default_rules.as_override(),
 			)?
 		} else {
-			config::load_with_cli_sources(
+			config::load_with_cli_sources_and_presets(
 				self.rules_path(),
 				&self.inline_rules,
+				&self.presets,
 				self.default_rules.as_override(),
 			)?
 		};

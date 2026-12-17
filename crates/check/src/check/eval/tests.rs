@@ -362,6 +362,13 @@ fn ast_domain_maps_a_positioned_symbol_for_every_registered_language() {
 		(Lang::Markdown, "sample.md", "# Guide\n", "section"),
 		(Lang::Json, "sample.json", "{\"port\":80}", "key"),
 		(Lang::Yaml, "sample.yml", "port: 80\n", "key"),
+		(
+			Lang::Css,
+			"sample.css",
+			":root { --accent: #00a99d; }\n",
+			"rule",
+		),
+		(Lang::Html, "sample.html", "<main>Hi</main>\n", "element"),
 	];
 	assert_eq!(cases.len(), Lang::ALL.len());
 
@@ -395,6 +402,18 @@ fn document_formats_apply_their_own_key_and_section_rules() {
 		(Lang::Markdown, "guide.md", "# forbidden\n", "section"),
 		(Lang::Json, "config.json", "{\"forbidden\":1}", "key"),
 		(Lang::Yaml, "config.yml", "forbidden: 1\n", "key"),
+		(
+			Lang::Css,
+			"theme.css",
+			"body { forbidden: 1; }\n",
+			"property",
+		),
+		(
+			Lang::Html,
+			"index.html",
+			"<forbidden></forbidden>\n",
+			"element",
+		),
 	] {
 		let cfg = crate::check::config::load_from_str(
 			&format!(
@@ -431,6 +450,13 @@ fn document_default_rules_distinguish_duplicates_from_literal_suffixes() {
 		),
 		(Lang::Yaml, "a.yml", "x: 1\nx: 2\nx~2: 3\nx~10: 4\n", 1),
 		(Lang::Markdown, "a.md", "#\n## Named\n", 1),
+		(
+			Lang::Css,
+			"a.css",
+			".empty {}\n.filled { color: red; }\n",
+			1,
+		),
+		(Lang::Html, "a.html", "<img alt=\"a\" alt=\"b\" />\n", 1),
 	] {
 		let graph =
 			code_moniker_workspace::extract::extract(lang, source, std::path::Path::new(path));
@@ -466,6 +492,102 @@ fn markdown_default_rule_reports_every_empty_heading_despite_occurrence_suffixes
 			("markdown.section.heading-not-empty", (4, 4)),
 		],
 		"all empty headings must warn, while the literal title ~2 must remain valid"
+	);
+}
+
+#[test]
+fn css_and_html_modern_web_rules_use_symbols_and_ast_domain() {
+	let css_source = concat!(
+		"@import url(\"https://fonts.googleapis.com/css2?family=Inter\");\n",
+		".box::-webkit-scrollbar { width: 6px; }\n",
+		".card {\n",
+		"  font-size: 14px;\n",
+		"  outline: none !important;\n",
+		"}\n",
+	);
+	let css_graph = code_moniker_workspace::extract::extract(
+		Lang::Css,
+		css_source,
+		std::path::Path::new("src/index.css"),
+	);
+	let css_cfg = cfg_from(
+		r#"
+		[[css.at_rule.where]]
+		id = "no-google-fonts-import"
+		expr = "text !~ 'fonts\\.googleapis\\.com'"
+
+		[[css.rule.where]]
+		id = "no-webkit-scrollbar"
+		expr = "name !~ '::-webkit-scrollbar'"
+
+		[[css.rule.where]]
+		id = "no-important"
+		expr = "none(ast, kind = 'important')"
+
+		[[css.property.where]]
+		id = "no-px-font-size"
+		expr = "name =~ ^font-size(~[0-9]+)?$ => text !~ '[0-9]+px'"
+	"#,
+	);
+	let css_violations = evaluate(&css_graph, css_source, Lang::Css, &css_cfg, SCHEME).unwrap();
+	let css_ids: Vec<&str> = css_violations.iter().map(|v| v.rule_id.as_str()).collect();
+	assert_eq!(
+		css_ids,
+		vec![
+			"css.at_rule.no-google-fonts-import",
+			"css.rule.no-webkit-scrollbar",
+			"css.rule.no-important",
+			"css.property.no-px-font-size",
+		]
+	);
+
+	let html_source = concat!(
+		"<!doctype html>\n",
+		"<html>\n",
+		"  <head>\n",
+		"    <meta http-equiv=\"Content-Security-Policy\" content=\"script-src 'self' 'unsafe-eval'\" />\n",
+		"    <meta name=\"apple-mobile-web-app-capable\" content=\"yes\" />\n",
+		"  </head>\n",
+		"  <body>\n",
+		"    <img src=\"/hero.png\" />\n",
+		"  </body>\n",
+		"</html>\n",
+	);
+	let html_graph = code_moniker_workspace::extract::extract(
+		Lang::Html,
+		html_source,
+		std::path::Path::new("index.html"),
+	);
+	let html_cfg = cfg_from(
+		r#"
+		[[html.element.where]]
+		id = "html-has-lang"
+		expr = "name =~ ^html(~[0-9]+)?$ => any(attribute, name = 'lang')"
+
+		[[html.element.where]]
+		id = "img-has-alt"
+		expr = "name =~ ^img(~[0-9]+)?$ => any(attribute, name = 'alt')"
+
+		[[html.attribute.where]]
+		id = "no-unsafe-eval-csp"
+		expr = "name = 'content' => text !~ 'unsafe-eval'"
+
+		[[html.module.where]]
+		id = "no-deprecated-apple-webapp-meta"
+		expr = "none(ast, kind = 'attribute' AND text =~ apple-mobile-web-app-capable)"
+	"#,
+	);
+	let html_violations =
+		evaluate(&html_graph, html_source, Lang::Html, &html_cfg, SCHEME).unwrap();
+	let html_ids: Vec<&str> = html_violations.iter().map(|v| v.rule_id.as_str()).collect();
+	assert_eq!(
+		html_ids,
+		vec![
+			"html.module.no-deprecated-apple-webapp-meta",
+			"html.element.html-has-lang",
+			"html.attribute.no-unsafe-eval-csp",
+			"html.element.img-has-alt",
+		]
 	);
 }
 

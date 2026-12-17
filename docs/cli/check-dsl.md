@@ -620,7 +620,7 @@ the available kinds and analyzable scopes remain grammar- and extractor-
 specific. A rule that names `switch_statement`, for example, must live in a
 language namespace whose grammar defines that node kind. This is structural
 source analysis only: it does not imply type resolution, dataflow,
-control-flow, cross-file catalog comparison, or CSS language support.
+control-flow, or cross-file catalog comparison.
 
 The optional `<expr>` is evaluated with **the iterated item** as context,
 so its projections refer to that item's attributes. For `segment`, only
@@ -982,11 +982,14 @@ rationale = "..."                          # optional; rules-show metadata
 require_doc_comment = "public"             # spatial rule, outside `where`
 ```
 
-Merge: with `--default-rules on`, user TOML overrides the embedded preset
-by rule id (replace in place) or appends new rules. `require_doc_comment`
+Merge: with `--default-rules on`, embedded defaults load first, followed by
+any opted-in built-in presets (`presets = ["modern-web"]` in
+`.code-moniker.toml` or `--preset <NAME>` on the CLI; see
+`code-moniker rules presets`). User TOML then merges on top by rule id
+(replace in place) or appends new rules. `require_doc_comment`
 overrides if set. Aliases from the user merge on top of embedded ones with
-the same replace-by-name rule. With `--default-rules off`, the user TOML is
-loaded as the complete config, including its alias vocabulary: no embedded
+the same replace-by-name rule. With `--default-rules off`, embedded defaults
+are skipped (opted-in presets still load if requested), and no embedded default
 alias remains available unless the user TOML defines it again.
 `check --rules-inline <TOML>` accepts the
 same TOML shape as a command-line overlay; inline overlays merge after the
