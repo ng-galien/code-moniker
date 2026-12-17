@@ -1,0 +1,162 @@
+# modern-web:a11y — Accessibility, semantic primitives, focus, motion, and text scaling
+
+[[html.element.where]]
+id        = "html-has-lang"
+severity  = "error"
+expr      = "name =~ '^html(~[0-9]+)?$' => any(attribute, name = 'lang')"
+message   = "`<html>` must declare a `lang` attribute so assistive technologies select the right pronunciation."
+rationale = "WCAG 3.1.1 and Modern Web Guidance (`html`, `accessibility`) require a valid `lang` attribute on the root `<html>` element."
+
+[[html.element.where]]
+id        = "img-has-alt"
+severity  = "error"
+expr      = "name =~ '^img(~[0-9]+)?$' => any(attribute, name = 'alt')"
+message   = "`<img>` must declare an `alt` attribute (use `alt=\"\"` for purely decorative images)."
+rationale = "WCAG 1.1.1 and Modern Web Guidance (`accessibility`, `html`) require explicit alternative text or an explicit empty `alt=\"\"` on every `<img>`."
+
+[[html.attribute.where]]
+id        = "no-role-progressbar"
+severity  = "warn"
+expr      = "name = 'role' => text !~ 'progressbar'"
+message   = "Prefer native `<progress>` over custom elements with `role=\"progressbar\"`."
+rationale = "Modern Web Guidance (`progress`, `html`) favors native `<progress>` for built-in accessibility semantics."
+
+[[html.attribute.where]]
+id        = "no-role-switch"
+severity  = "warn"
+expr      = "name = 'role' => text !~ 'switch'"
+message   = "Prefer native `<input type=\"checkbox\" switch>` (with progressive fallback) over custom `role=\"switch\"`."
+rationale = "Modern Web Guidance (`switch`) modernizes custom toggle switches to native `<input type=\"checkbox\" switch>`."
+
+[[html.attribute.where]]
+id        = "no-redundant-nav-label"
+severity  = "warn"
+expr      = "name = 'aria-label' => text !~ '(?i)navigation'"
+message   = "Avoid redundant word `navigation` inside `aria-label` on landmarks; screen readers already announce the `<nav>` role."
+rationale = "Modern Web Guidance (`accessibility`) keeps landmark labels concise (e.g. `aria-label=\"Main\"` instead of `\"Main navigation\"`)."
+
+[[css.property.where]]
+id        = "no-outline-none"
+severity  = "warn"
+expr      = "name =~ '^outline(~[0-9]+)?$' => text !~ ':\\s*(none|0)\\b'"
+message   = "Avoid `outline: none` / `outline: 0`; use `outline: 2px solid transparent` alongside `:focus-visible` styling so Forced Colors Mode keeps a visible ring."
+rationale = "Modern Web Guidance (`accessibility`, `color`) prohibits stripping focus outlines without a Forced-Colors-safe replacement."
+
+[[css.property.where]]
+id        = "no-px-font-size"
+severity  = "warn"
+expr      = "name =~ '^font-size(~[0-9]+)?$' => text !~ '[0-9]+px'"
+message   = "Use `rem` instead of fixed `px` for `font-size` so typography respects browser and OS text scaling."
+rationale = "Modern Web Guidance (`typography`, `respect-os-text-scale`) requires relative units (`rem`) rather than `px` for font sizes."
+
+[[tsx.module.where]]
+id        = "no-outline-none-class"
+severity  = "error"
+expr      = "none(ast, kind = 'jsx_attribute' AND text =~ '^className=.*\\boutline-none\\b' AND text !~ 'outline-transparent')"
+message   = "Avoid `outline-none` without `outline-transparent` (or use Tailwind v4 `outline-hidden`); `box-shadow` focus rings disappear in Forced Colors Mode."
+rationale = "Modern Web Guidance (`accessibility`, `color`) requires real outlines or `outline-transparent`/`outline-hidden` so keyboard focus stays visible under Forced Colors Mode."
+
+[[jsx.module.where]]
+id        = "no-outline-none-class"
+severity  = "error"
+expr      = "none(ast, kind = 'jsx_attribute' AND text =~ '^className=.*\\boutline-none\\b' AND text !~ 'outline-transparent')"
+message   = "Avoid `outline-none` without `outline-transparent` (or use Tailwind v4 `outline-hidden`); `box-shadow` focus rings disappear in Forced Colors Mode."
+rationale = "Modern Web Guidance (`accessibility`, `color`) requires real outlines or `outline-transparent`/`outline-hidden` so keyboard focus stays visible under Forced Colors Mode."
+
+[[tsx.module.where]]
+id        = "no-role-dialog-jsx"
+severity  = "warn"
+expr      = "none(ast, kind = 'jsx_attribute' AND text =~ '^role=[\\x27\"]dialog[\\x27\"]$')"
+message   = "Prefer native `<dialog>` (`.showModal()` / `popover`) over custom elements with `role=\"dialog\"`."
+rationale = "Modern Web Guidance (`dialog`, `html`) favors native `<dialog>` for top-layer promotion, built-in inertness, focus return, and platform dismiss gestures."
+
+[[jsx.module.where]]
+id        = "no-role-dialog-jsx"
+severity  = "warn"
+expr      = "none(ast, kind = 'jsx_attribute' AND text =~ '^role=[\\x27\"]dialog[\\x27\"]$')"
+message   = "Prefer native `<dialog>` (`.showModal()` / `popover`) over custom elements with `role=\"dialog\"`."
+rationale = "Modern Web Guidance (`dialog`, `html`) favors native `<dialog>` for top-layer promotion, built-in inertness, focus return, and platform dismiss gestures."
+
+[[tsx.module.where]]
+id        = "no-role-progressbar-jsx"
+severity  = "warn"
+expr      = "none(ast, kind = 'jsx_attribute' AND text =~ '^role=[\\x27\"]progressbar[\\x27\"]$')"
+message   = "Prefer native `<progress>` over custom elements with `role=\"progressbar\"`."
+rationale = "Modern Web Guidance (`progress`) favors native `<progress>` elements."
+
+[[jsx.module.where]]
+id        = "no-role-progressbar-jsx"
+severity  = "warn"
+expr      = "none(ast, kind = 'jsx_attribute' AND text =~ '^role=[\\x27\"]progressbar[\\x27\"]$')"
+message   = "Prefer native `<progress>` over custom elements with `role=\"progressbar\"`."
+rationale = "Modern Web Guidance (`progress`) favors native `<progress>` elements."
+
+[[tsx.module.where]]
+id        = "no-role-switch-jsx"
+severity  = "warn"
+expr      = "none(ast, kind = 'jsx_attribute' AND text =~ '^role=[\\x27\"]switch[\\x27\"]$')"
+message   = "Prefer native `<input type=\"checkbox\" switch>` (with progressive fallback) over custom `role=\"switch\"`."
+rationale = "Modern Web Guidance (`switch`) modernizes custom toggles to native switch inputs."
+
+[[jsx.module.where]]
+id        = "no-role-switch-jsx"
+severity  = "warn"
+expr      = "none(ast, kind = 'jsx_attribute' AND text =~ '^role=[\\x27\"]switch[\\x27\"]$')"
+message   = "Prefer native `<input type=\"checkbox\" switch>` (with progressive fallback) over custom `role=\"switch\"`."
+rationale = "Modern Web Guidance (`switch`) modernizes custom toggles to native switch inputs."
+
+[[tsx.module.where]]
+id        = "no-px-text-class"
+severity  = "warn"
+expr      = "none(ast, kind = 'jsx_attribute' AND text =~ '^className=.*\\btext-\\[[0-9]+px\\]')"
+message   = "Avoid fixed pixel `text-[Npx]` font sizes; use `rem`-based scale classes to respect OS text scaling."
+rationale = "Modern Web Guidance (`typography`, `respect-os-text-scale`) avoids `px` font sizes so user text-scale settings work."
+
+[[jsx.module.where]]
+id        = "no-px-text-class"
+severity  = "warn"
+expr      = "none(ast, kind = 'jsx_attribute' AND text =~ '^className=.*\\btext-\\[[0-9]+px\\]')"
+message   = "Avoid fixed pixel `text-[Npx]` font sizes; use `rem`-based scale classes to respect OS text scaling."
+rationale = "Modern Web Guidance (`typography`, `respect-os-text-scale`) avoids `px` font sizes so user text-scale settings work."
+
+[[tsx.module.where]]
+id        = "no-unguarded-motion-class"
+severity  = "warn"
+expr      = "none(ast, kind = 'jsx_attribute' AND text =~ '^className=.*\\banimate-(spin|pulse|bounce|ping)\\b' AND text !~ 'motion-reduce:')"
+message   = "Pair utility animations (`animate-spin`/`animate-pulse`) with a `motion-reduce:` guard."
+rationale = "Modern Web Guidance (`motion`, `accessibility`) requires animations to respect `prefers-reduced-motion`."
+
+[[jsx.module.where]]
+id        = "no-unguarded-motion-class"
+severity  = "warn"
+expr      = "none(ast, kind = 'jsx_attribute' AND text =~ '^className=.*\\banimate-(spin|pulse|bounce|ping)\\b' AND text !~ 'motion-reduce:')"
+message   = "Pair utility animations (`animate-spin`/`animate-pulse`) with a `motion-reduce:` guard."
+rationale = "Modern Web Guidance (`motion`, `accessibility`) requires animations to respect `prefers-reduced-motion`."
+
+[[tsx.module.where]]
+id        = "no-pointer-only-button"
+severity  = "warn"
+expr      = "none(ast, kind = 'jsx_opening_element' AND text =~ '^<button\\b' AND text =~ '\\bonPointerDown=' AND text !~ '\\b(onClick|onKeyDown|onKeyUp)=')"
+message   = "`<button>` with `onPointerDown` lacks keyboard activation (`onClick`/`onKeyDown`/`onKeyUp`); keyboard users cannot activate it."
+rationale = "WCAG 2.1.1 and Modern Web Guidance (`accessibility`) require every interactive control to remain operable by keyboard."
+
+[[jsx.module.where]]
+id        = "no-pointer-only-button"
+severity  = "warn"
+expr      = "none(ast, kind = 'jsx_opening_element' AND text =~ '^<button\\b' AND text =~ '\\bonPointerDown=' AND text !~ '\\b(onClick|onKeyDown|onKeyUp)=')"
+message   = "`<button>` with `onPointerDown` lacks keyboard activation (`onClick`/`onKeyDown`/`onKeyUp`); keyboard users cannot activate it."
+rationale = "WCAG 2.1.1 and Modern Web Guidance (`accessibility`) require every interactive control to remain operable by keyboard."
+
+[[tsx.module.where]]
+id        = "no-clickable-div-without-keyboard"
+severity  = "warn"
+expr      = "none(ast, kind = 'jsx_opening_element' AND text =~ '^<(div|span)\\b' AND text =~ '\\bonClick=' AND text !~ '\\b(onKeyDown|onKeyUp|role=[\\x27\"]presentation[\\x27\"]|role=[\\x27\"]none[\\x27\"])')"
+message   = "Clickable `<div>`/`<span>` without keyboard handler; prefer a native `<button>` or add keyboard support."
+rationale = "WCAG 2.1.1 and Modern Web Guidance (`accessibility`, `html`) require native interactive elements or full keyboard semantics."
+
+[[jsx.module.where]]
+id        = "no-clickable-div-without-keyboard"
+severity  = "warn"
+expr      = "none(ast, kind = 'jsx_opening_element' AND text =~ '^<(div|span)\\b' AND text =~ '\\bonClick=' AND text !~ '\\b(onKeyDown|onKeyUp|role=[\\x27\"]presentation[\\x27\"]|role=[\\x27\"]none[\\x27\"])')"
+message   = "Clickable `<div>`/`<span>` without keyboard handler; prefer a native `<button>` or add keyboard support."
+rationale = "WCAG 2.1.1 and Modern Web Guidance (`accessibility`, `html`) require native interactive elements or full keyboard semantics."

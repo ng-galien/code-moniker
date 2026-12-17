@@ -89,6 +89,7 @@ impl RawFragmentConfig {
 		Config {
 			default_rules: None,
 			presets: Vec::new(),
+			preset: HashMap::new(),
 			rules: Default::default(),
 			telemetry: None,
 			aliases: self.aliases,

@@ -3630,31 +3630,48 @@ fn rules_presets_lists_and_inspects_modern_web_in_text_and_json() {
 	let (exit, out, err) = run_with(vec!["code-moniker", "rules", "presets"]);
 	assert_eq!(exit, Exit::Match, "{err}");
 	assert!(out.contains("modern-web"), "{out}");
+	assert!(out.contains("http-server"), "{out}");
+	assert!(out.contains("pwa"), "{out}");
 
 	let (exit, out, err) = run_with(vec![
 		"code-moniker",
 		"rules",
 		"presets",
-		"modern-web",
+		"modern-web:http-server",
 		"--format",
 		"json",
 	]);
 	assert_eq!(exit, Exit::Match, "{err}");
 	let value: serde_json::Value = serde_json::from_str(&out).unwrap();
 	assert_eq!(value["name"], "modern-web");
-	assert!(value["distinct_rules"].as_u64().unwrap() >= 15);
+	assert_eq!(
+		value["selected_features"],
+		serde_json::json!(["http-server"])
+	);
 	assert!(
 		value["rules"]
 			.as_array()
 			.unwrap()
 			.iter()
-			.any(|rule| rule["id"] == "html-has-lang")
+			.any(|rule| rule["id"] == "no-express-html-error-send")
 	);
 
 	let (exit, _, err) = run_with(vec!["code-moniker", "rules", "presets", "unknown-pack"]);
 	assert_eq!(exit, Exit::UsageError);
 	assert!(err.contains("unknown preset `unknown-pack`"), "{err}");
 	assert!(err.contains("modern-web"), "{err}");
+
+	let (exit, _, err) = run_with(vec![
+		"code-moniker",
+		"rules",
+		"presets",
+		"modern-web:unknown-switch",
+	]);
+	assert_eq!(exit, Exit::UsageError);
+	assert!(
+		err.contains("unknown feature `unknown-switch` for preset `modern-web`"),
+		"{err}"
+	);
 }
 
 #[test]
@@ -3666,6 +3683,11 @@ fn check_and_rules_commands_apply_modern_web_preset_via_cli_and_config() {
 		"<!doctype html><html><body><img src=\"a.png\"></body></html>\n",
 	);
 	write_under(temp.path(), "index.css", "body { font-size: 14px; }\n");
+	write_under(
+		temp.path(),
+		"manifest.webmanifest",
+		"{\"icons\":[{\"purpose\":\"any maskable\"}]}\n",
+	);
 
 	let (exit, out, err) = run_with(vec![
 		"code-moniker",
@@ -3674,17 +3696,21 @@ fn check_and_rules_commands_apply_modern_web_preset_via_cli_and_config() {
 		"--default-rules",
 		"off",
 		"--preset",
-		"modern-web",
+		"modern-web:+pwa",
 	]);
 	assert_eq!(exit, Exit::NoMatch, "stdout={out}\nstderr={err}");
 	assert!(out.contains("html.element.html-has-lang"), "{out}");
 	assert!(out.contains("html.element.img-has-alt"), "{out}");
 	assert!(out.contains("css.property.no-px-font-size"), "{out}");
+	assert!(
+		out.contains("json.key.manifest-separate-maskable-purpose"),
+		"{out}"
+	);
 
 	write_under(
 		temp.path(),
 		".code-moniker.toml",
-		"default_rules = false\npresets = [\"modern-web\"]\n",
+		"default_rules = false\n\n[preset.modern-web]\nenable = [\"http-server\", \"pwa\"]\ndisable = [\"perf\"]\n",
 	);
 	let (exit, out, err) = run_with(vec![
 		"code-moniker",
@@ -3699,8 +3725,10 @@ fn check_and_rules_commands_apply_modern_web_preset_via_cli_and_config() {
 	]);
 	assert_eq!(exit, Exit::Match, "{err}");
 	let value: serde_json::Value = serde_json::from_str(&out).unwrap();
-	assert_eq!(value["presets"], serde_json::json!(["modern-web"]));
-	assert!(value["distinct_rules"].as_u64().unwrap() >= 15);
+	let active = value["presets"].as_array().unwrap();
+	assert!(active.iter().any(|v| v == "modern-web:http-server"));
+	assert!(active.iter().any(|v| v == "modern-web:pwa"));
+	assert!(!active.iter().any(|v| v == "modern-web:perf"));
 	assert!(
 		value["details"]["rules"]
 			.as_array()
@@ -3717,7 +3745,7 @@ fn check_and_rules_commands_apply_modern_web_preset_via_cli_and_config() {
 		"--lang",
 		"css",
 		"--preset",
-		"modern-web",
+		"modern-web:a11y",
 		"--default-rules",
 		"off",
 		"--format",
@@ -3726,7 +3754,7 @@ fn check_and_rules_commands_apply_modern_web_preset_via_cli_and_config() {
 	]);
 	assert_eq!(exit, Exit::Match, "{err}");
 	let eval_json: serde_json::Value = serde_json::from_str(&out).unwrap();
-	assert_eq!(eval_json["rules_file"], "preset:modern-web");
+	assert_eq!(eval_json["rules_file"], "preset:modern-web:a11y");
 	assert!(
 		eval_json["violations"]
 			.as_array()

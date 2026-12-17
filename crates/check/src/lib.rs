@@ -15,8 +15,9 @@ pub use check::command::{
 	compiled_specs_with_config,
 };
 pub use check::config::{
-	BuiltinPreset, Config, RuleSeverity, RuleTaxonomy, available_preset_names, builtin_preset,
-	builtin_presets, load_with_cli_default_rules, load_with_overrides,
+	ActivePresetFeature, BuiltinPreset, Config, PresetFeature, PresetFeatureConfig, RuleSeverity,
+	RuleTaxonomy, available_preset_names, builtin_preset, builtin_presets,
+	load_with_cli_default_rules, load_with_overrides, resolve_preset_specs,
 };
 pub use check::corpus::{
 	RuleAliasUsage, RuleClassification, RuleClassificationStatus, RuleCorpusAnalysis,

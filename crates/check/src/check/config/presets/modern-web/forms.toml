@@ -1,0 +1,85 @@
+# modern-web:forms — IME-safe submit, autofill, validation, and auto-sizing fields
+
+[[html.element.where]]
+id        = "password-input-autocomplete"
+severity  = "warn"
+expr      = "name =~ '^input(~[0-9]+)?$' AND any(attribute, name = 'type' AND text =~ 'password') => any(attribute, name = 'autocomplete')"
+message   = "`<input type=\"password\">` should declare `autocomplete` (`current-password` or `new-password`)."
+rationale = "Modern Web Guidance (`autofill-sign-in-form`, `autofill-sign-up-form`) requires explicit password `autocomplete` tokens for password managers."
+
+[[css.rule.where]]
+id        = "no-eager-css-invalid"
+severity  = "warn"
+expr      = "name =~ '(input|textarea)[^,]*:invalid\\b' => name =~ ':user-invalid\\b'"
+message   = "Replace eager `:invalid` on `{name}` with `:user-invalid` so validation errors only appear after user interaction."
+rationale = "Modern Web Guidance (`validate-input-after-interaction`) avoids showing error states before the user interacts with a field."
+
+[[css.rule.where]]
+id        = "no-eager-select-invalid"
+severity  = "warn"
+expr      = "name =~ 'select[^,]*:invalid\\b' => name =~ ':user-invalid\\b'"
+message   = "Replace eager `select:invalid` on `{name}` with `select:user-invalid`."
+rationale = "Modern Web Guidance (`select-menu-interaction`) defers error styling on required `<select>` menus until interaction."
+
+[[css.rule.where]]
+id        = "no-hidden-checkbox-hack"
+severity  = "warn"
+expr      = "name =~ 'checkbox' => none(ast, kind = 'declaration' AND text =~ '^opacity\\s*:\\s*0\\b')"
+message   = "Avoid hiding native checkboxes with `opacity: 0`; style `<input type=\"checkbox\">` directly with `accent-color` or `appearance: none`."
+rationale = "Modern Web Guidance (`checkbox`) avoids visually-hidden checkbox hacks that break hit-testing and assistive tech."
+
+[[ts.module.where]]
+id        = "ime-safe-enter-submit"
+severity  = "warn"
+expr      = "none(ast, kind = 'if_statement' AND text =~ '\\.key\\s*===?\\s*[\\x27\"]Enter[\\x27\"]' AND text !~ 'isComposing|keyCode\\s*===?\\s*229')"
+message   = "`Enter` key handler must guard against active IME composition (`event.isComposing || event.keyCode === 229`)."
+rationale = "Modern Web Guidance (`ime-safe-enter-submit`, `forms`) prevents submitting CJK inputs while the user confirms an IME candidate."
+
+[[tsx.module.where]]
+id        = "ime-safe-enter-submit"
+severity  = "warn"
+expr      = "none(ast, kind = 'if_statement' AND text =~ '\\.key\\s*===?\\s*[\\x27\"]Enter[\\x27\"]' AND text !~ 'isComposing|keyCode\\s*===?\\s*229')"
+message   = "`Enter` key handler must guard against active IME composition (`event.nativeEvent.isComposing || event.keyCode === 229`)."
+rationale = "Modern Web Guidance (`ime-safe-enter-submit`, `forms`) prevents submitting CJK inputs while the user confirms an IME candidate."
+
+[[js.module.where]]
+id        = "ime-safe-enter-submit"
+severity  = "warn"
+expr      = "none(ast, kind = 'if_statement' AND text =~ '\\.key\\s*===?\\s*[\\x27\"]Enter[\\x27\"]' AND text !~ 'isComposing|keyCode\\s*===?\\s*229')"
+message   = "`Enter` key handler must guard against active IME composition (`event.isComposing || event.keyCode === 229`)."
+rationale = "Modern Web Guidance (`ime-safe-enter-submit`, `forms`) prevents submitting CJK inputs while the user confirms an IME candidate."
+
+[[jsx.module.where]]
+id        = "ime-safe-enter-submit"
+severity  = "warn"
+expr      = "none(ast, kind = 'if_statement' AND text =~ '\\.key\\s*===?\\s*[\\x27\"]Enter[\\x27\"]' AND text !~ 'isComposing|keyCode\\s*===?\\s*229')"
+message   = "`Enter` key handler must guard against active IME composition (`event.nativeEvent.isComposing || event.keyCode === 229`)."
+rationale = "Modern Web Guidance (`ime-safe-enter-submit`, `forms`) prevents submitting CJK inputs while the user confirms an IME candidate."
+
+[[ts.module.where]]
+id        = "no-imperative-scrollheight-autosize"
+severity  = "warn"
+expr      = "none(ast, kind = 'assignment_expression' AND text =~ '\\.style\\.height\\s*=.*scrollHeight')"
+message   = "Replace imperative `.style.height = ... scrollHeight` resizing with CSS `field-sizing: content`."
+rationale = "Modern Web Guidance (`form-fields-automatically-fit-contents`) replaces layout-thrashing `scrollHeight` JS loops with declarative CSS `field-sizing: content`."
+
+[[tsx.module.where]]
+id        = "no-imperative-scrollheight-autosize"
+severity  = "warn"
+expr      = "none(ast, kind = 'assignment_expression' AND text =~ '\\.style\\.height\\s*=.*scrollHeight')"
+message   = "Replace imperative `.style.height = ... scrollHeight` resizing with CSS `field-sizing: content`."
+rationale = "Modern Web Guidance (`form-fields-automatically-fit-contents`) replaces layout-thrashing `scrollHeight` JS loops with declarative CSS `field-sizing: content`."
+
+[[js.module.where]]
+id        = "no-imperative-scrollheight-autosize"
+severity  = "warn"
+expr      = "none(ast, kind = 'assignment_expression' AND text =~ '\\.style\\.height\\s*=.*scrollHeight')"
+message   = "Replace imperative `.style.height = ... scrollHeight` resizing with CSS `field-sizing: content`."
+rationale = "Modern Web Guidance (`form-fields-automatically-fit-contents`) replaces layout-thrashing `scrollHeight` JS loops with declarative CSS `field-sizing: content`."
+
+[[jsx.module.where]]
+id        = "no-imperative-scrollheight-autosize"
+severity  = "warn"
+expr      = "none(ast, kind = 'assignment_expression' AND text =~ '\\.style\\.height\\s*=.*scrollHeight')"
+message   = "Replace imperative `.style.height = ... scrollHeight` resizing with CSS `field-sizing: content`."
+rationale = "Modern Web Guidance (`form-fields-automatically-fit-contents`) replaces layout-thrashing `scrollHeight` JS loops with declarative CSS `field-sizing: content`."

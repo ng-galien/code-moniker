@@ -1,0 +1,78 @@
+# modern-web:css — Modern CSS standards, cascade layers, scrollbars, masks, and layout
+
+[[css.rule.where]]
+id        = "no-webkit-scrollbar"
+severity  = "warn"
+expr      = "name !~ '::-webkit-scrollbar'"
+message   = "Avoid vendor `::-webkit-scrollbar*` rules; use standard `scrollbar-color` and `scrollbar-width` (or guard legacy fallbacks with `@supports not (scrollbar-color: auto)`)."
+rationale = "Modern Web Guidance (`browser-ui-theming`, `customize-scrollbar-color-and-thickness`) standardizes scrollbar styling on `scrollbar-color` and `scrollbar-width`."
+
+[[css.property.where]]
+id        = "no-scrollbar-width-thin"
+severity  = "warn"
+expr      = "name =~ '^scrollbar-width(~[0-9]+)?$' => text !~ '\\bthin\\b'"
+message   = "Avoid `scrollbar-width: thin`; keep `auto` so scrollbars remain accessible and easy to grab."
+rationale = "Modern Web Guidance (`browser-ui-theming`) advises against narrowing scrollbars below the platform default."
+
+[[css.rule.where]]
+id        = "no-important"
+severity  = "warn"
+expr      = "none(ast, kind = 'important')"
+message   = "Avoid `!important` in `{name}`; use `@layer` cascade layers to manage priority."
+rationale = "Modern Web Guidance (`css`) prefers explicit `@layer` priority zones over `!important` overrides."
+
+[[css.property.where]]
+id        = "no-color-mix-srgb"
+severity  = "warn"
+expr      = "text !~ 'color-mix\\(\\s*in\\s+srgb\\b'"
+message   = "Prefer `color-mix(in oklab, ...)` over `in srgb` for perceptually uniform color interpolation."
+rationale = "Modern Web Guidance (`color`) defaults `color-mix()` interpolation to `oklab`."
+
+[[css.rule.where]]
+id        = "no-webkit-mask-without-standard"
+severity  = "warn"
+expr      = "any(ast, kind = 'declaration' AND text =~ '^-webkit-mask(-image)?\\s*:') => any(ast, kind = 'declaration' AND text =~ '^mask(-image)?\\s*:')"
+message   = "Pair `-webkit-mask` / `-webkit-mask-image` in `{name}` with unprefixed `mask` / `mask-image`."
+rationale = "Modern Web Guidance (`complex-shapes`, `teaser`) standardizes CSS masking on unprefixed `mask-image`."
+
+[[css.rule.where]]
+id        = "no-webkit-image-set-without-standard"
+severity  = "warn"
+expr      = "any(ast, kind = 'declaration' AND text =~ '-webkit-image-set\\(') => any(ast, kind = 'declaration' AND text =~ '(^|[^-])image-set\\(')"
+message   = "Pair `-webkit-image-set()` in `{name}` with standard `image-set()`."
+rationale = "Modern Web Guidance (`deliver-optimized-decorative-images`) uses standard CSS `image-set()` for format and resolution negotiation."
+
+[[css.rule.where]]
+id        = "no-max-height-transition-hack"
+severity  = "warn"
+expr      = "none(ast, kind = 'declaration' AND text =~ '^transition(-property)?\\s*:.*\\bmax-height\\b')"
+message   = "Avoid transitioning `max-height` to simulate intrinsic size animations; use `interpolate-size: allow-keywords` or `calc-size()`."
+rationale = "Modern Web Guidance (`animate-to-intrinsic-sizes`) replaces `max-height` animation hacks with native intrinsic sizing."
+
+[[css.rule.where]]
+id        = "no-host-context"
+severity  = "warn"
+expr      = "name !~ ':host-context\\('"
+message   = "Avoid non-standard `:host-context()` in `{name}`; theme web components via inherited CSS custom properties or container style queries."
+rationale = "Modern Web Guidance (`styling-web-components`) avoids `:host-context()` because it lacks cross-browser support."
+
+[[css.property.where]]
+id        = "no-100vw-width"
+severity  = "warn"
+expr      = "name =~ '^(width|min-width|max-width)(~[0-9]+)?$' => text !~ '\\b100vw\\b'"
+message   = "Avoid `100vw` on `{name}`; it includes vertical scrollbar width and causes horizontal overflow (prefer `100%` or `100dvw`)."
+rationale = "Modern Web Guidance (`css`) avoids `100vw` layout overflow bugs."
+
+[[css.property.where]]
+id        = "no-order-negative-one"
+severity  = "warn"
+expr      = "name =~ '^order(~[0-9]+)?$' => text !~ ':\\s*-[0-9]+\\b'"
+message   = "Negative CSS `order` diverges visual order from DOM/keyboard tab order; reorder the markup instead."
+rationale = "WCAG 2.4.3 and Modern Web Guidance (`css`, `accessibility`) avoid visual reordering that breaks keyboard navigation."
+
+[[css.property.where]]
+id        = "no-non-compositor-transition"
+severity  = "warn"
+expr      = "name =~ '^transition(-property)?(~[0-9]+)?$' => text !~ '\\b(width|height|flex-basis|top|left|right|bottom|margin)\\b'"
+message   = "Avoid transitioning layout properties (`width`/`height`/`flex-basis`/`top`/`left`/`margin`); animate compositor-only `transform` and `opacity`."
+rationale = "Modern Web Guidance (`motion`, `performance`) keeps animations on the compositor thread for smooth INP/FPS."

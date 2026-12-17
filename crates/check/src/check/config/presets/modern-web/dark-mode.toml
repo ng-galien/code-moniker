@@ -1,0 +1,29 @@
+# modern-web:dark-mode — Conditional feature switch for light/dark theme and Forced Colors support
+
+[[html.module.where]]
+id        = "html-color-scheme-meta"
+severity  = "warn"
+expr      = "any(ast, kind = 'tag_name' AND text = 'head') => any(ast, kind = 'start_tag' AND text =~ 'name=[\\x27\"]color-scheme[\\x27\"]')"
+message   = "HTML document `<head>` should declare `<meta name=\"color-scheme\" content=\"light dark\">` to prevent dark-mode FOUC."
+rationale = "Modern Web Guidance (`dark-mode`) informs the browser before CSS loads so the initial canvas matches the user's preferred color scheme."
+
+[[css.module.where]]
+id        = "css-prefers-color-scheme-has-color-scheme"
+severity  = "warn"
+expr      = "any(ast, kind = 'media_statement' AND text =~ 'prefers-color-scheme') => any(ast, kind = 'property_name' AND text = 'color-scheme')"
+message   = "Stylesheet using `@media (prefers-color-scheme: ...)` should declare `color-scheme: light dark` so native controls and scrollbars adapt."
+rationale = "Modern Web Guidance (`dark-mode`) pairs `prefers-color-scheme` with CSS `color-scheme` and `light-dark()`."
+
+[[tsx.module.where]]
+id        = "no-hardcoded-dark-bg-class"
+severity  = "warn"
+expr      = "none(ast, kind = 'jsx_attribute' AND text =~ '^className=.*\\bbg-\\[#(000|000000|111|111111|121212|1a1a1a)\\]')"
+message   = "Avoid hardcoded dark hex background classes (`bg-[#111111]`); use a semantic surface token (`bg-app`) so light/dark modes stay consistent."
+rationale = "Modern Web Guidance (`dark-mode`) prevents FOUC and broken light-mode surfaces caused by hardcoded dark hex colors."
+
+[[jsx.module.where]]
+id        = "no-hardcoded-dark-bg-class"
+severity  = "warn"
+expr      = "none(ast, kind = 'jsx_attribute' AND text =~ '^className=.*\\bbg-\\[#(000|000000|111|111111|121212|1a1a1a)\\]')"
+message   = "Avoid hardcoded dark hex background classes (`bg-[#111111]`); use a semantic surface token (`bg-app`) so light/dark modes stay consistent."
+rationale = "Modern Web Guidance (`dark-mode`) prevents FOUC and broken light-mode surfaces caused by hardcoded dark hex colors."

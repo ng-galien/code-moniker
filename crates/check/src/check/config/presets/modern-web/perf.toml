@@ -1,0 +1,71 @@
+# modern-web:perf — Core Web Vitals (LCP, INP, CLS) and loading performance
+
+[[css.at_rule.where]]
+id        = "no-google-fonts-css-import"
+severity  = "warn"
+expr      = "text !~ 'fonts\\.googleapis\\.com'"
+message   = "Avoid render-blocking `@import` for Google Fonts; self-host WOFF2 fonts or use `<link rel=\"preconnect\">` and `<link rel=\"stylesheet\">`."
+rationale = "Modern Web Guidance (`performance`, `privacy`) flags CSS `@import` chains as LCP regressions and third-party font loads as privacy leaks."
+
+[[css.property.where]]
+id        = "no-permanent-will-change"
+severity  = "warn"
+expr      = "name !~ '^will-change(~[0-9]+)?$'"
+message   = "Avoid static `will-change` declarations in CSS; promote layers only during active gestures/animations."
+rationale = "Modern Web Guidance (`performance`) warns that permanent `will-change` increases GPU memory and harms compositing."
+
+[[html.attribute.where]]
+id        = "no-inline-style"
+severity  = "warn"
+expr      = "name != 'style'"
+message   = "Avoid inline `style` attributes in static HTML; move styling to CSS classes."
+rationale = "Modern Web Guidance (`html`, `security`) avoids inline `style` attributes to keep styling maintainable and compatible with stricter CSPs."
+
+[[html.element.where]]
+id        = "video-has-dimensions"
+severity  = "warn"
+expr      = "name =~ '^video(~[0-9]+)?$' => any(attribute, name = 'width') AND any(attribute, name = 'height')"
+message   = "`<video>` should declare explicit `width` and `height` attributes to prevent Cumulative Layout Shift (CLS)."
+rationale = "Modern Web Guidance (`performance`) requires intrinsic dimensions on media elements for zero-CLS rendering."
+
+[[ts.module.where]]
+id        = "no-unbounded-fetch"
+severity  = "warn"
+expr      = "none(ast, kind = 'call_expression' AND text =~ '^fetch\\s*\\(' AND text !~ 'signal')"
+message   = "`fetch()` call without an `AbortSignal` (`signal: AbortSignal.timeout(...)`); network requests can hang indefinitely."
+rationale = "Modern Web Guidance (`js/abort-signal-timeout`, `performance`) bounds network fetches with `AbortSignal.timeout()`."
+
+[[tsx.module.where]]
+id        = "no-unbounded-fetch"
+severity  = "warn"
+expr      = "none(ast, kind = 'call_expression' AND text =~ '^fetch\\s*\\(' AND text !~ 'signal')"
+message   = "`fetch()` call without an `AbortSignal` (`signal: AbortSignal.timeout(...)`); network requests can hang indefinitely."
+rationale = "Modern Web Guidance (`js/abort-signal-timeout`, `performance`) bounds network fetches with `AbortSignal.timeout()`."
+
+[[js.module.where]]
+id        = "no-unbounded-fetch"
+severity  = "warn"
+expr      = "none(ast, kind = 'call_expression' AND text =~ '^fetch\\s*\\(' AND text !~ 'signal')"
+message   = "`fetch()` call without an `AbortSignal` (`signal: AbortSignal.timeout(...)`); network requests can hang indefinitely."
+rationale = "Modern Web Guidance (`js/abort-signal-timeout`, `performance`) bounds network fetches with `AbortSignal.timeout()`."
+
+[[jsx.module.where]]
+id        = "no-unbounded-fetch"
+severity  = "warn"
+expr      = "none(ast, kind = 'call_expression' AND text =~ '^fetch\\s*\\(' AND text !~ 'signal')"
+message   = "`fetch()` call without an `AbortSignal` (`signal: AbortSignal.timeout(...)`); network requests can hang indefinitely."
+rationale = "Modern Web Guidance (`js/abort-signal-timeout`, `performance`) bounds network fetches with `AbortSignal.timeout()`."
+
+[[ts.module.where]]
+id        = "no-localstorage-in-scroll-or-wheel"
+severity  = "warn"
+expr      = "none(ast, kind = 'call_expression' AND text =~ 'addEventListener\\s*\\(\\s*[\\x27\"](scroll|wheel|touchmove)[\\x27\"]' AND text =~ 'localStorage\\.setItem')"
+message   = "Avoid synchronous `localStorage.setItem()` directly inside scroll/wheel/touchmove handlers; debounce writes to protect INP."
+rationale = "Modern Web Guidance (`performance`) warns against synchronous storage I/O on high-frequency input events."
+
+[[tsx.module.where]]
+id        = "no-localstorage-in-scroll-or-wheel"
+severity  = "warn"
+expr      = "none(ast, kind = 'call_expression' AND text =~ 'addEventListener\\s*\\(\\s*[\\x27\"](scroll|wheel|touchmove)[\\x27\"]' AND text =~ 'localStorage\\.setItem')"
+message   = "Avoid synchronous `localStorage.setItem()` directly inside scroll/wheel/touchmove handlers; debounce writes to protect INP."
+rationale = "Modern Web Guidance (`performance`) warns against synchronous storage I/O on high-frequency input events."

@@ -625,27 +625,46 @@ struct PresetIndexReport {
 }
 
 #[derive(Serialize)]
-struct PresetSummary {
+struct PresetFeatureSummary {
 	name: String,
 	summary: String,
+	default_enabled: bool,
+	#[serde(skip_serializing_if = "Option::is_none")]
+	selected: Option<bool>,
 	languages: Vec<String>,
 	distinct_rules: usize,
 	compiled_rows: usize,
 }
 
 #[derive(Serialize)]
-struct PresetDetailReport {
+struct PresetSummary {
 	name: String,
 	summary: String,
 	languages: Vec<String>,
+	default_rules: usize,
+	all_rules: usize,
+	compiled_rows: usize,
+	features: Vec<PresetFeatureSummary>,
+}
+
+#[derive(Serialize)]
+struct PresetDetailReport {
+	spec: String,
+	name: String,
+	summary: String,
+	languages: Vec<String>,
+	selected_features: Vec<String>,
 	distinct_rules: usize,
 	compiled_rows: usize,
+	features: Vec<PresetFeatureSummary>,
 	rules: Vec<PresetRuleSummary>,
 }
 
 #[derive(Serialize)]
 struct PresetRuleSummary {
 	id: String,
+	#[serde(skip_serializing_if = "Option::is_none")]
+	feature: Option<String>,
 	severity: String,
 	languages: Vec<String>,
 	domains: Vec<String>,
@@ -656,26 +675,51 @@ struct PresetRuleSummary {
 	rationale: Option<String>,
 }
 
-fn load_preset_rules(name: &str) -> anyhow::Result<(usize, Vec<ShowRuleDetail>)> {
+fn load_preset_rules(spec: &str) -> anyhow::Result<(usize, Vec<ShowRuleDetail>)> {
 	let request = check::RuleSetRequest::new(None, crate::DEFAULT_SCHEME)
 		.with_default_rules(check::DefaultRulesSelection::Disabled)
-		.with_presets(vec![name.to_string()]);
+		.with_presets(vec![spec.to_string()]);
 	let corpus = check::compiled_rule_corpus(&request, Lang::ALL.iter().copied())?;
 	let compiled_rows = corpus.len();
 	let rules = aggregate_effective_rules(corpus, false);
 	Ok((compiled_rows, rules))
 }
 
+fn preset_feature_summaries(
+	preset: &'static check::BuiltinPreset,
+	selected_names: Option<&BTreeSet<&str>>,
+) -> anyhow::Result<Vec<PresetFeatureSummary>> {
+	let mut out = Vec::new();
+	for feature in preset.features {
+		let selector = format!("{}:{}", preset.name, feature.name);
+		let (compiled_rows, rules) = load_preset_rules(&selector)?;
+		out.push(PresetFeatureSummary {
+			name: feature.name.to_string(),
+			summary: feature.summary.to_string(),
+			default_enabled: feature.default_enabled,
+			selected: selected_names.map(|set| set.contains(feature.name)),
+			languages: feature.languages.iter().map(|l| (*l).to_string()).collect(),
+			distinct_rules: rules.len(),
+			compiled_rows,
+		});
+	}
+	Ok(out)
+}
+
 fn write_preset_index<W: Write>(format: RulesShowFormat, stdout: &mut W) -> anyhow::Result<()> {
 	let mut presets = Vec::new();
 	for preset in check::builtin_presets() {
-		let (compiled_rows, rules) = load_preset_rules(preset.name)?;
+		let (_, default_rules) = load_preset_rules(preset.name)?;
+		let (all_compiled, all_rules) = load_preset_rules(&format!("{}:all", preset.name))?;
+		let features = preset_feature_summaries(preset, None)?;
 		presets.push(PresetSummary {
 			name: preset.name.to_string(),
 			summary: preset.summary.to_string(),
 			languages: preset.languages.iter().map(|l| (*l).to_string()).collect(),
-			distinct_rules: rules.len(),
-			compiled_rows,
+			default_rules: default_rules.len(),
+			all_rules: all_rules.len(),
+			compiled_rows: all_compiled,
+			features,
 		});
 	}
 	let report = PresetIndexReport { presets };
@@ -689,20 +733,41 @@ fn write_preset_index<W: Write>(format: RulesShowFormat, stdout: &mut W) -> anyh
 			for preset in &report.presets {
 				writeln!(
 					stdout,
-					"- `{}` ({} rule(s), {}): {}",
+					"- `{}` ({} default / {} total rules; {}): {}",
 					preset.name,
-					preset.distinct_rules,
+					preset.default_rules,
+					preset.all_rules,
 					preset.languages.join(", "),
 					preset.summary
 				)?;
+				let defaults = preset
+					.features
+					.iter()
+					.filter(|f| f.default_enabled)
+					.map(|f| f.name.as_str())
+					.collect::<Vec<_>>();
+				let optionals = preset
+					.features
+					.iter()
+					.filter(|f| !f.default_enabled)
+					.map(|f| f.name.as_str())
+					.collect::<Vec<_>>();
+				writeln!(stdout, "  - default features: {}", defaults.join(", "))?;
+				if !optionals.is_empty() {
+					writeln!(stdout, "  - optional switches: {}", optionals.join(", "))?;
+				}
 			}
 			writeln!(
 				stdout,
-				"\nEnable in `.code-moniker.toml` with `presets = [\"<name>\"]`, or ad hoc with `code-moniker check <PATH> --preset <name>`."
+				"\nEnable in `.code-moniker.toml` with `presets = [\"modern-web\"]`, `presets = [\"modern-web:all\"]`, or `[preset.modern-web]` (`enable = [\"http-server\", \"pwa\"]`)."
 			)?;
 			writeln!(
 				stdout,
-				"Inspect one preset with `code-moniker rules presets <name>`."
+				"Or ad hoc with `code-moniker check <PATH> --preset modern-web:+http-server,+pwa`."
+			)?;
+			writeln!(
+				stdout,
+				"Inspect one preset or switch with `code-moniker rules presets modern-web` or `code-moniker rules presets modern-web:http-server`."
 			)?;
 		}
 	}
@@ -710,35 +775,57 @@ fn write_preset_index<W: Write>(format: RulesShowFormat, stdout: &mut W) -> anyh
 }
 
 fn write_preset_detail<W: Write>(
-	name: &str,
+	spec: &str,
 	format: RulesShowFormat,
 	stdout: &mut W,
 ) -> anyhow::Result<()> {
-	let Some(preset) = check::builtin_preset(name) else {
+	let active = check::resolve_preset_specs(&[spec.to_string()])?;
+	let preset_name = spec.split(':').next().unwrap_or(spec).trim();
+	let Some(preset) = check::builtin_preset(preset_name) else {
 		bail!(
-			"unknown preset `{name}` (available: {})",
+			"unknown preset `{preset_name}` (available: {})",
 			check::available_preset_names()
 		);
 	};
-	let (compiled_rows, details) = load_preset_rules(preset.name)?;
+	let selected_names = active
+		.iter()
+		.map(|entry| entry.feature.name)
+		.collect::<BTreeSet<_>>();
+	let features = preset_feature_summaries(preset, Some(&selected_names))?;
+	let (compiled_rows, details) = load_preset_rules(spec)?;
 	let rules = details
 		.into_iter()
-		.map(|rule| PresetRuleSummary {
-			id: rule.id,
-			severity: rule.severity,
-			languages: rule.languages,
-			domains: rule.domains,
-			expr: rule.effective_expr,
-			message: rule.message,
-			rationale: rule.rationale,
+		.map(|rule| {
+			let feature = rule
+				.origin
+				.source
+				.as_deref()
+				.and_then(|src| src.rsplit(':').next())
+				.map(str::to_string);
+			PresetRuleSummary {
+				id: rule.id,
+				feature,
+				severity: rule.severity,
+				languages: rule.languages,
+				domains: rule.domains,
+				expr: rule.effective_expr,
+				message: rule.message,
+				rationale: rule.rationale,
+			}
 		})
 		.collect::<Vec<_>>();
 	let report = PresetDetailReport {
+		spec: spec.to_string(),
 		name: preset.name.to_string(),
 		summary: preset.summary.to_string(),
 		languages: preset.languages.iter().map(|l| (*l).to_string()).collect(),
+		selected_features: active
+			.iter()
+			.map(|entry| entry.feature.name.to_string())
+			.collect(),
 		distinct_rules: rules.len(),
 		compiled_rows,
+		features,
 		rules,
 	};
 	match format {
@@ -747,24 +834,47 @@ fn write_preset_detail<W: Write>(
 			stdout.write_all(b"\n")?;
 		}
 		RulesShowFormat::Text => {
-			writeln!(stdout, "# Preset `{}`\n", report.name)?;
+			writeln!(stdout, "# Preset `{}`\n", report.spec)?;
 			writeln!(stdout, "{}\n", report.summary)?;
 			writeln!(stdout, "- languages: {}", report.languages.join(", "))?;
 			writeln!(
 				stdout,
-				"- rules: {} distinct ({} compiled rows)",
-				report.distinct_rules, report.compiled_rows
+				"- selected features: {}",
+				report.selected_features.join(", ")
 			)?;
 			writeln!(
 				stdout,
-				"- enable: `presets = [\"{}\"]` or `--preset {}`\n",
-				report.name, report.name
+				"- rules: {} distinct ({} compiled rows)\n",
+				report.distinct_rules, report.compiled_rows
 			)?;
-			for rule in &report.rules {
+			writeln!(stdout, "## Feature switches\n")?;
+			for feature in &report.features {
+				let status = match (feature.selected, feature.default_enabled) {
+					(Some(true), true) => "active, default",
+					(Some(true), false) => "active, optional",
+					(Some(false), true) => "disabled, default",
+					(Some(false), false) => "off, optional",
+					(None, true) => "default",
+					(None, false) => "optional",
+				};
 				writeln!(
 					stdout,
-					"- `{}` [{}] ({})",
+					"- `{}` [{}] ({} rule(s)): {}",
+					feature.name, status, feature.distinct_rules, feature.summary
+				)?;
+			}
+			writeln!(stdout, "\n## Active rules\n")?;
+			for rule in &report.rules {
+				let feat_label = rule
+					.feature
+					.as_deref()
+					.map(|f| format!("{f} · "))
+					.unwrap_or_default();
+				writeln!(
+					stdout,
+					"- `{}` [{}{}] ({})",
 					rule.id,
+					feat_label,
 					rule.severity,
 					rule.languages.join(", ")
 				)?;

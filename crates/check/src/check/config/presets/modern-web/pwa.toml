@@ -1,0 +1,43 @@
+# modern-web:pwa — Conditional feature switch for Progressive Web Apps
+
+[[html.module.where]]
+id        = "no-deprecated-apple-webapp-meta"
+severity  = "warn"
+expr      = "none(ast, kind = 'attribute' AND text =~ 'apple-mobile-web-app-capable')"
+message   = "Deprecated `apple-mobile-web-app-capable` meta tag; rely on Web App Manifest `display` or pair with `mobile-web-app-capable`."
+rationale = "Modern Web Guidance (`pwa`) avoids deprecated standalone `apple-mobile-web-app-capable` meta tags."
+
+[[html.element.where]]
+id        = "html-viewport-fit-cover"
+severity  = "warn"
+expr      = "name =~ '^meta(~[0-9]+)?$' AND any(attribute, name = 'name' AND text =~ 'viewport') => any(attribute, name = 'content' AND text =~ 'viewport-fit=cover')"
+message   = "PWA viewport `<meta>` should include `viewport-fit=cover` so `env(safe-area-inset-*)` works on notched devices."
+rationale = "Modern Web Guidance (`pwa`, `ux`) requires `viewport-fit=cover` for edge-to-edge safe-area layouts."
+
+[[html.element.where]]
+id        = "html-theme-color-media"
+severity  = "warn"
+expr      = "name =~ '^meta(~[0-9]+)?$' AND any(attribute, name = 'name' AND text =~ 'theme-color') => any(attribute, name = 'media' AND text =~ 'prefers-color-scheme')"
+message   = "`<meta name=\"theme-color\">` should specify `media=\"(prefers-color-scheme: light|dark)\"` instead of a single hardcoded color."
+rationale = "Modern Web Guidance (`pwa`, `dark-mode`) adapts browser chrome theme color to both light and dark modes."
+
+[[json.key.where]]
+id        = "manifest-separate-maskable-purpose"
+severity  = "error"
+expr      = "name =~ '^purpose(~[0-9]+)?$' => text !~ 'any\\s+maskable|maskable\\s+any'"
+message   = "Web App Manifest icon `purpose` must not combine `\"any maskable\"`; declare separate `\"any\"` and `\"maskable\"` icons."
+rationale = "Modern Web Guidance (`pwa`) warns that combining `any maskable` crops full-bleed icons outside the maskable safe zone."
+
+[[ts.module.where]]
+id        = "sw-handles-update-lifecycle"
+severity  = "warn"
+expr      = "any(ast, kind = 'call_expression' AND text =~ 'serviceWorker\\.register\\s*\\(') => any(ast, kind = 'string' AND text =~ 'updatefound|controllerchange')"
+message   = "Service Worker registration should handle `updatefound` / `controllerchange` lifecycle events."
+rationale = "Modern Web Guidance (`pwa`) ensures users receive clean updates when a new Service Worker activates."
+
+[[js.module.where]]
+id        = "sw-handles-update-lifecycle"
+severity  = "warn"
+expr      = "any(ast, kind = 'call_expression' AND text =~ 'serviceWorker\\.register\\s*\\(') => any(ast, kind = 'string' AND text =~ 'updatefound|controllerchange')"
+message   = "Service Worker registration should handle `updatefound` / `controllerchange` lifecycle events."
+rationale = "Modern Web Guidance (`pwa`) ensures users receive clean updates when a new Service Worker activates."

@@ -457,21 +457,35 @@ An explicit command-line `--default-rules on` or `--default-rules off` wins
 for that invocation. The `rules enable` / `rules disable` commands do not
 touch `[profiles.*]`; they only update the top-level `default_rules` flag.
 
-### Optional built-in presets
+### Optional built-in presets and feature switches
 
-The binary also ships optional reference rule libraries that are **off by
-default** until opted into. List or inspect them with:
+The binary ships optional reference rule libraries organized into composable
+**feature switches** (universal default features + conditional switches for
+specific app architectures like HTTP servers, PWAs, or dark mode). Everything
+stays **off by default** until opted into. List or inspect them with:
 
 ```sh
 code-moniker rules presets
 code-moniker rules presets modern-web
-code-moniker rules presets modern-web --format json
+code-moniker rules presets modern-web:http-server
+code-moniker rules presets modern-web:all --format json
 ```
 
-Enable one or more presets persistently in `.code-moniker.toml`:
+Enable one or more presets and feature switches persistently in
+`.code-moniker.toml` — either with compact selectors or a declarative
+`[preset.<name>]` table:
 
 ```toml
-presets = ["modern-web"]
+# Compact selector form:
+presets = ["modern-web:+http-server,+pwa"]
+# Or every switch:
+# presets = ["modern-web:all"]
+
+# Or declarative feature-switch table:
+[preset.modern-web]
+default_features = true
+enable = ["http-server", "pwa", "dark-mode"]
+disable = []
 ```
 
 Or ad hoc for a single command invocation (repeatable on `check`, `rules show`,
@@ -479,20 +493,30 @@ and `rules eval`):
 
 ```sh
 code-moniker check src/ --preset modern-web
-code-moniker rules show . --preset modern-web --origin embedded_preset --details
-code-moniker rules eval --lang css --preset modern-web --default-rules off src/index.css
+code-moniker check . --preset modern-web:all
+code-moniker check . --preset modern-web:+http-server,-perf
+code-moniker rules show . --preset modern-web:all --origin embedded_preset --details
+code-moniker rules eval --lang css --preset modern-web:css --default-rules off src/index.css
 ```
+
+Selector syntax:
+- `<preset>` — default features (`default_enabled = true`)
+- `<preset>:all` — every feature switch in the preset
+- `<preset>:<feature>` — only that specific feature switch
+- `<preset>:+<feature>` / `<preset>:-<feature>` — add or remove switches from defaults (comma-separated, e.g. `modern-web:+http-server,+pwa,-perf`)
 
 Presets merge right after embedded defaults and **before** project rules,
 fragments, and `--rules-inline` overlays, so a project can override any preset
 rule by redefining its `id` in `.code-moniker.toml` or disable it through a
 named `[profiles.<name>]`. Rules contributed by a preset carry origin
-`embedded_preset` (source `preset:<name>`).
+`embedded_preset` (source `preset:<name>:<feature>`).
 
 Available built-in presets:
 
-- `modern-web`: Modern Web Guidance static guardrails for HTML, CSS,
-  JS/TS/JSX/TSX, and legacy browser packages.
+- `modern-web`: Modern Web Guidance guardrails across HTML, CSS, JSON/PWA,
+  JS/TS/JSX/TSX, HTTP servers, and legacy browser packages:
+  - Default features: `security`, `a11y`, `forms`, `css`, `js`, `perf`
+  - Optional switches: `http-server`, `pwa`, `dark-mode`
 
 ### Global exclusions
 

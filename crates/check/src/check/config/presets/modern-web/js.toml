@@ -1,0 +1,372 @@
+# modern-web:js — Modern JavaScript, Web Platform APIs, and legacy browser package replacements
+
+[[ts.module.where]]
+id        = "no-document-create-event"
+severity  = "warn"
+expr      = "none(ast, kind = 'call_expression' AND text =~ 'document\\.createEvent\\s*\\(')"
+message   = "Replace deprecated `document.createEvent()` with `new Event()` or `new CustomEvent()`."
+rationale = "Modern Web Guidance (`js/create-event`) replaces legacy `document.createEvent` / `initEvent` calls with standard event constructors."
+
+[[tsx.module.where]]
+id        = "no-document-create-event"
+severity  = "warn"
+expr      = "none(ast, kind = 'call_expression' AND text =~ 'document\\.createEvent\\s*\\(')"
+message   = "Replace deprecated `document.createEvent()` with `new Event()` or `new CustomEvent()`."
+rationale = "Modern Web Guidance (`js/create-event`) replaces legacy `document.createEvent` / `initEvent` calls with standard event constructors."
+
+[[js.module.where]]
+id        = "no-document-create-event"
+severity  = "warn"
+expr      = "none(ast, kind = 'call_expression' AND text =~ 'document\\.createEvent\\s*\\(')"
+message   = "Replace deprecated `document.createEvent()` with `new Event()` or `new CustomEvent()`."
+rationale = "Modern Web Guidance (`js/create-event`) replaces legacy `document.createEvent` / `initEvent` calls with standard event constructors."
+
+[[jsx.module.where]]
+id        = "no-document-create-event"
+severity  = "warn"
+expr      = "none(ast, kind = 'call_expression' AND text =~ 'document\\.createEvent\\s*\\(')"
+message   = "Replace deprecated `document.createEvent()` with `new Event()` or `new CustomEvent()`."
+rationale = "Modern Web Guidance (`js/create-event`) replaces legacy `document.createEvent` / `initEvent` calls with standard event constructors."
+
+[[ts.module.where]]
+id        = "no-innerhtml-empty-clear"
+severity  = "warn"
+expr      = "none(ast, kind = 'assignment_expression' AND text =~ '\\.innerHTML\\s*=\\s*([\\x27\"][\\x27\"]|``)$')"
+message   = "Replace `.innerHTML = \"\"` with `.replaceChildren()` to clear DOM children without invoking the HTML parser."
+rationale = "Modern Web Guidance (`js/replace-children-innerhtml`, `trusted-types`) uses `Element.replaceChildren()` to clear containers safely."
+
+[[tsx.module.where]]
+id        = "no-innerhtml-empty-clear"
+severity  = "warn"
+expr      = "none(ast, kind = 'assignment_expression' AND text =~ '\\.innerHTML\\s*=\\s*([\\x27\"][\\x27\"]|``)$')"
+message   = "Replace `.innerHTML = \"\"` with `.replaceChildren()` to clear DOM children without invoking the HTML parser."
+rationale = "Modern Web Guidance (`js/replace-children-innerhtml`, `trusted-types`) uses `Element.replaceChildren()` to clear containers safely."
+
+[[js.module.where]]
+id        = "no-innerhtml-empty-clear"
+severity  = "warn"
+expr      = "none(ast, kind = 'assignment_expression' AND text =~ '\\.innerHTML\\s*=\\s*([\\x27\"][\\x27\"]|``)$')"
+message   = "Replace `.innerHTML = \"\"` with `.replaceChildren()` to clear DOM children without invoking the HTML parser."
+rationale = "Modern Web Guidance (`js/replace-children-innerhtml`, `trusted-types`) uses `Element.replaceChildren()` to clear containers safely."
+
+[[jsx.module.where]]
+id        = "no-innerhtml-empty-clear"
+severity  = "warn"
+expr      = "none(ast, kind = 'assignment_expression' AND text =~ '\\.innerHTML\\s*=\\s*([\\x27\"][\\x27\"]|``)$')"
+message   = "Replace `.innerHTML = \"\"` with `.replaceChildren()` to clear DOM children without invoking the HTML parser."
+rationale = "Modern Web Guidance (`js/replace-children-innerhtml`, `trusted-types`) uses `Element.replaceChildren()` to clear containers safely."
+
+[[ts.module.where]]
+id        = "no-remove-child-loop"
+severity  = "warn"
+expr      = "none(ast, kind = 'while_statement' AND text =~ 'firstChild|lastChild' AND text =~ '\\.removeChild\\s*\\(')"
+message   = "Replace `while (el.firstChild) el.removeChild(...)` loops with `el.replaceChildren()`."
+rationale = "Modern Web Guidance (`js/replace-children`) clears DOM nodes in a single native call."
+
+[[tsx.module.where]]
+id        = "no-remove-child-loop"
+severity  = "warn"
+expr      = "none(ast, kind = 'while_statement' AND text =~ 'firstChild|lastChild' AND text =~ '\\.removeChild\\s*\\(')"
+message   = "Replace `while (el.firstChild) el.removeChild(...)` loops with `el.replaceChildren()`."
+rationale = "Modern Web Guidance (`js/replace-children`) clears DOM nodes in a single native call."
+
+[[js.module.where]]
+id        = "no-remove-child-loop"
+severity  = "warn"
+expr      = "none(ast, kind = 'while_statement' AND text =~ 'firstChild|lastChild' AND text =~ '\\.removeChild\\s*\\(')"
+message   = "Replace `while (el.firstChild) el.removeChild(...)` loops with `el.replaceChildren()`."
+rationale = "Modern Web Guidance (`js/replace-children`) clears DOM nodes in a single native call."
+
+[[jsx.module.where]]
+id        = "no-remove-child-loop"
+severity  = "warn"
+expr      = "none(ast, kind = 'while_statement' AND text =~ 'firstChild|lastChild' AND text =~ '\\.removeChild\\s*\\(')"
+message   = "Replace `while (el.firstChild) el.removeChild(...)` loops with `el.replaceChildren()`."
+rationale = "Modern Web Guidance (`js/replace-children`) clears DOM nodes in a single native call."
+
+[[ts.module.where]]
+id        = "no-json-parse-stringify-clone"
+severity  = "warn"
+expr      = "none(ast, kind = 'call_expression' AND text =~ '^JSON\\.parse\\s*\\(\\s*JSON\\.stringify\\s*\\(')"
+message   = "Replace `JSON.parse(JSON.stringify(x))` deep-copy workaround with native `structuredClone(x)`."
+rationale = "Modern Web Guidance (`js/structured-clone`) uses `structuredClone()` for faster, type-preserving deep clones."
+
+[[tsx.module.where]]
+id        = "no-json-parse-stringify-clone"
+severity  = "warn"
+expr      = "none(ast, kind = 'call_expression' AND text =~ '^JSON\\.parse\\s*\\(\\s*JSON\\.stringify\\s*\\(')"
+message   = "Replace `JSON.parse(JSON.stringify(x))` deep-copy workaround with native `structuredClone(x)`."
+rationale = "Modern Web Guidance (`js/structured-clone`) uses `structuredClone()` for faster, type-preserving deep clones."
+
+[[js.module.where]]
+id        = "no-json-parse-stringify-clone"
+severity  = "warn"
+expr      = "none(ast, kind = 'call_expression' AND text =~ '^JSON\\.parse\\s*\\(\\s*JSON\\.stringify\\s*\\(')"
+message   = "Replace `JSON.parse(JSON.stringify(x))` deep-copy workaround with native `structuredClone(x)`."
+rationale = "Modern Web Guidance (`js/structured-clone`) uses `structuredClone()` for faster, type-preserving deep clones."
+
+[[jsx.module.where]]
+id        = "no-json-parse-stringify-clone"
+severity  = "warn"
+expr      = "none(ast, kind = 'call_expression' AND text =~ '^JSON\\.parse\\s*\\(\\s*JSON\\.stringify\\s*\\(')"
+message   = "Replace `JSON.parse(JSON.stringify(x))` deep-copy workaround with native `structuredClone(x)`."
+rationale = "Modern Web Guidance (`js/structured-clone`) uses `structuredClone()` for faster, type-preserving deep clones."
+
+[[ts.module.where]]
+id        = "no-legacy-utf8-escape"
+severity  = "warn"
+expr      = "none(ast, kind = 'call_expression' AND text =~ '(decodeURIComponent\\s*\\(\\s*escape\\s*\\(|unescape\\s*\\(\\s*encodeURIComponent\\s*\\()')"
+message   = "Replace deprecated `escape`/`unescape` UTF-8 hacks with `TextEncoder` / `TextDecoder`."
+rationale = "Modern Web Guidance (`js/text-decoder`) replaces obsolete global `escape()`/`unescape()` idioms with `TextDecoder`."
+
+[[tsx.module.where]]
+id        = "no-legacy-utf8-escape"
+severity  = "warn"
+expr      = "none(ast, kind = 'call_expression' AND text =~ '(decodeURIComponent\\s*\\(\\s*escape\\s*\\(|unescape\\s*\\(\\s*encodeURIComponent\\s*\\()')"
+message   = "Replace deprecated `escape`/`unescape` UTF-8 hacks with `TextEncoder` / `TextDecoder`."
+rationale = "Modern Web Guidance (`js/text-decoder`) replaces obsolete global `escape()`/`unescape()` idioms with `TextDecoder`."
+
+[[js.module.where]]
+id        = "no-legacy-utf8-escape"
+severity  = "warn"
+expr      = "none(ast, kind = 'call_expression' AND text =~ '(decodeURIComponent\\s*\\(\\s*escape\\s*\\(|unescape\\s*\\(\\s*encodeURIComponent\\s*\\()')"
+message   = "Replace deprecated `escape`/`unescape` UTF-8 hacks with `TextEncoder` / `TextDecoder`."
+rationale = "Modern Web Guidance (`js/text-decoder`) replaces obsolete global `escape()`/`unescape()` idioms with `TextDecoder`."
+
+[[jsx.module.where]]
+id        = "no-legacy-utf8-escape"
+severity  = "warn"
+expr      = "none(ast, kind = 'call_expression' AND text =~ '(decodeURIComponent\\s*\\(\\s*escape\\s*\\(|unescape\\s*\\(\\s*encodeURIComponent\\s*\\()')"
+message   = "Replace deprecated `escape`/`unescape` UTF-8 hacks with `TextEncoder` / `TextDecoder`."
+rationale = "Modern Web Guidance (`js/text-decoder`) replaces obsolete global `escape()`/`unescape()` idioms with `TextDecoder`."
+
+[[ts.module.where]]
+id        = "no-deferred-promise-pattern"
+severity  = "warn"
+expr      = "none(ast, kind = 'new_expression' AND text =~ '^new\\s+Promise\\b' AND text =~ '=\\s*(resolve|reject)\\b')"
+message   = "Replace deferred `new Promise((resolve, reject) => { ... = resolve })` scaffolding with `Promise.withResolvers()`."
+rationale = "Modern Web Guidance (`js/promise-with-resolvers`) simplifies externally-resolved promises with ES2024 `Promise.withResolvers()`."
+
+[[tsx.module.where]]
+id        = "no-deferred-promise-pattern"
+severity  = "warn"
+expr      = "none(ast, kind = 'new_expression' AND text =~ '^new\\s+Promise\\b' AND text =~ '=\\s*(resolve|reject)\\b')"
+message   = "Replace deferred `new Promise((resolve, reject) => { ... = resolve })` scaffolding with `Promise.withResolvers()`."
+rationale = "Modern Web Guidance (`js/promise-with-resolvers`) simplifies externally-resolved promises with ES2024 `Promise.withResolvers()`."
+
+[[js.module.where]]
+id        = "no-deferred-promise-pattern"
+severity  = "warn"
+expr      = "none(ast, kind = 'new_expression' AND text =~ '^new\\s+Promise\\b' AND text =~ '=\\s*(resolve|reject)\\b')"
+message   = "Replace deferred `new Promise((resolve, reject) => { ... = resolve })` scaffolding with `Promise.withResolvers()`."
+rationale = "Modern Web Guidance (`js/promise-with-resolvers`) simplifies externally-resolved promises with ES2024 `Promise.withResolvers()`."
+
+[[jsx.module.where]]
+id        = "no-deferred-promise-pattern"
+severity  = "warn"
+expr      = "none(ast, kind = 'new_expression' AND text =~ '^new\\s+Promise\\b' AND text =~ '=\\s*(resolve|reject)\\b')"
+message   = "Replace deferred `new Promise((resolve, reject) => { ... = resolve })` scaffolding with `Promise.withResolvers()`."
+rationale = "Modern Web Guidance (`js/promise-with-resolvers`) simplifies externally-resolved promises with ES2024 `Promise.withResolvers()`."
+
+[[ts.module.where]]
+id        = "no-manual-abort-timeout"
+severity  = "warn"
+expr      = "none(ast, kind = 'call_expression' AND text =~ '^setTimeout\\s*\\(.*\\.abort\\s*\\(')"
+message   = "Replace manual `AbortController` + `setTimeout(() => controller.abort(), ms)` with `AbortSignal.timeout(ms)`."
+rationale = "Modern Web Guidance (`js/abort-signal-timeout`) avoids timer leaks with native `AbortSignal.timeout()`."
+
+[[tsx.module.where]]
+id        = "no-manual-abort-timeout"
+severity  = "warn"
+expr      = "none(ast, kind = 'call_expression' AND text =~ '^setTimeout\\s*\\(.*\\.abort\\s*\\(')"
+message   = "Replace manual `AbortController` + `setTimeout(() => controller.abort(), ms)` with `AbortSignal.timeout(ms)`."
+rationale = "Modern Web Guidance (`js/abort-signal-timeout`) avoids timer leaks with native `AbortSignal.timeout()`."
+
+[[js.module.where]]
+id        = "no-manual-abort-timeout"
+severity  = "warn"
+expr      = "none(ast, kind = 'call_expression' AND text =~ '^setTimeout\\s*\\(.*\\.abort\\s*\\(')"
+message   = "Replace manual `AbortController` + `setTimeout(() => controller.abort(), ms)` with `AbortSignal.timeout(ms)`."
+rationale = "Modern Web Guidance (`js/abort-signal-timeout`) avoids timer leaks with native `AbortSignal.timeout()`."
+
+[[jsx.module.where]]
+id        = "no-manual-abort-timeout"
+severity  = "warn"
+expr      = "none(ast, kind = 'call_expression' AND text =~ '^setTimeout\\s*\\(.*\\.abort\\s*\\(')"
+message   = "Replace manual `AbortController` + `setTimeout(() => controller.abort(), ms)` with `AbortSignal.timeout(ms)`."
+rationale = "Modern Web Guidance (`js/abort-signal-timeout`) avoids timer leaks with native `AbortSignal.timeout()`."
+
+[[ts.module.where]]
+id        = "no-copying-array-sort-reverse"
+severity  = "warn"
+expr      = "none(ast, kind = 'call_expression' AND text =~ '(\\[\\s*\\.\\.\\.[^\\]]+\\]|\\.slice\\s*\\(\\s*\\))\\.(sort|reverse)\\s*\\(')"
+message   = "Consider `.toSorted()` / `.toReversed()` instead of shallow-copying an array before `.sort()` / `.reverse()` (keep spread when copying a `Set`/iterable)."
+rationale = "Modern Web Guidance (`js/copying-array-methods`) favors non-mutating ES2023 array methods."
+
+[[tsx.module.where]]
+id        = "no-copying-array-sort-reverse"
+severity  = "warn"
+expr      = "none(ast, kind = 'call_expression' AND text =~ '(\\[\\s*\\.\\.\\.[^\\]]+\\]|\\.slice\\s*\\(\\s*\\))\\.(sort|reverse)\\s*\\(')"
+message   = "Consider `.toSorted()` / `.toReversed()` instead of shallow-copying an array before `.sort()` / `.reverse()` (keep spread when copying a `Set`/iterable)."
+rationale = "Modern Web Guidance (`js/copying-array-methods`) favors non-mutating ES2023 array methods."
+
+[[js.module.where]]
+id        = "no-copying-array-sort-reverse"
+severity  = "warn"
+expr      = "none(ast, kind = 'call_expression' AND text =~ '(\\[\\s*\\.\\.\\.[^\\]]+\\]|\\.slice\\s*\\(\\s*\\))\\.(sort|reverse)\\s*\\(')"
+message   = "Consider `.toSorted()` / `.toReversed()` instead of shallow-copying an array before `.sort()` / `.reverse()` (keep spread when copying a `Set`/iterable)."
+rationale = "Modern Web Guidance (`js/copying-array-methods`) favors non-mutating ES2023 array methods."
+
+[[jsx.module.where]]
+id        = "no-copying-array-sort-reverse"
+severity  = "warn"
+expr      = "none(ast, kind = 'call_expression' AND text =~ '(\\[\\s*\\.\\.\\.[^\\]]+\\]|\\.slice\\s*\\(\\s*\\))\\.(sort|reverse)\\s*\\(')"
+message   = "Consider `.toSorted()` / `.toReversed()` instead of shallow-copying an array before `.sort()` / `.reverse()` (keep spread when copying a `Set`/iterable)."
+rationale = "Modern Web Guidance (`js/copying-array-methods`) favors non-mutating ES2023 array methods."
+
+[[ts.module.where]]
+id        = "no-try-new-url-parse"
+severity  = "warn"
+expr      = "none(ast, kind = 'try_statement' AND text =~ 'new\\s+URL\\s*\\(' AND text !~ 'fetch\\s*\\(|import\\s*\\(')"
+message   = "Consider `URL.parse()` instead of `try { new URL(...) } catch` when checking or parsing URLs."
+rationale = "Modern Web Guidance (`js`) favors exception-free `URL.parse()`."
+
+[[tsx.module.where]]
+id        = "no-try-new-url-parse"
+severity  = "warn"
+expr      = "none(ast, kind = 'try_statement' AND text =~ 'new\\s+URL\\s*\\(' AND text !~ 'fetch\\s*\\(|import\\s*\\(')"
+message   = "Consider `URL.parse()` instead of `try { new URL(...) } catch` when checking or parsing URLs."
+rationale = "Modern Web Guidance (`js`) favors exception-free `URL.parse()`."
+
+[[js.module.where]]
+id        = "no-try-new-url-parse"
+severity  = "warn"
+expr      = "none(ast, kind = 'try_statement' AND text =~ 'new\\s+URL\\s*\\(' AND text !~ 'fetch\\s*\\(|import\\s*\\(')"
+message   = "Consider `URL.parse()` instead of `try { new URL(...) } catch` when checking or parsing URLs."
+rationale = "Modern Web Guidance (`js`) favors exception-free `URL.parse()`."
+
+[[jsx.module.where]]
+id        = "no-try-new-url-parse"
+severity  = "warn"
+expr      = "none(ast, kind = 'try_statement' AND text =~ 'new\\s+URL\\s*\\(' AND text !~ 'fetch\\s*\\(|import\\s*\\(')"
+message   = "Consider `URL.parse()` instead of `try { new URL(...) } catch` when checking or parsing URLs."
+rationale = "Modern Web Guidance (`js`) favors exception-free `URL.parse()`."
+
+[[ts.module.where]]
+id        = "no-manual-query-string-parse"
+severity  = "warn"
+expr      = "none(ast, kind = 'call_expression' AND text =~ 'location\\.search\\.(slice|substring|substr|replace)\\s*\\([^)]*\\)\\.split\\s*\\(')"
+message   = "Replace manual `location.search` string splitting with `new URLSearchParams(location.search)`."
+rationale = "Modern Web Guidance (`js/url-search-params`) replaces hand-rolled query parsers with `URLSearchParams`."
+
+[[tsx.module.where]]
+id        = "no-manual-query-string-parse"
+severity  = "warn"
+expr      = "none(ast, kind = 'call_expression' AND text =~ 'location\\.search\\.(slice|substring|substr|replace)\\s*\\([^)]*\\)\\.split\\s*\\(')"
+message   = "Replace manual `location.search` string splitting with `new URLSearchParams(location.search)`."
+rationale = "Modern Web Guidance (`js/url-search-params`) replaces hand-rolled query parsers with `URLSearchParams`."
+
+[[js.module.where]]
+id        = "no-manual-query-string-parse"
+severity  = "warn"
+expr      = "none(ast, kind = 'call_expression' AND text =~ 'location\\.search\\.(slice|substring|substr|replace)\\s*\\([^)]*\\)\\.split\\s*\\(')"
+message   = "Replace manual `location.search` string splitting with `new URLSearchParams(location.search)`."
+rationale = "Modern Web Guidance (`js/url-search-params`) replaces hand-rolled query parsers with `URLSearchParams`."
+
+[[jsx.module.where]]
+id        = "no-manual-query-string-parse"
+severity  = "warn"
+expr      = "none(ast, kind = 'call_expression' AND text =~ 'location\\.search\\.(slice|substring|substr|replace)\\s*\\([^)]*\\)\\.split\\s*\\(')"
+message   = "Replace manual `location.search` string splitting with `new URLSearchParams(location.search)`."
+rationale = "Modern Web Guidance (`js/url-search-params`) replaces hand-rolled query parsers with `URLSearchParams`."
+
+[[ts.module.where]]
+id        = "no-window-prompt-or-confirm"
+severity  = "warn"
+expr      = "none(ast, kind = 'call_expression' AND text =~ '^(window|globalThis)\\.(prompt|confirm|alert)\\s*\\(')"
+message   = "Avoid blocking `window.alert()` / `window.prompt()` / `window.confirm()` dialogs; use a native `<dialog>`."
+rationale = "Modern Web Guidance (`dialog`, `content-first-noise-reduction`) replaces synchronous browser popups with accessible `<dialog>` modals."
+
+[[tsx.module.where]]
+id        = "no-window-prompt-or-confirm"
+severity  = "warn"
+expr      = "none(ast, kind = 'call_expression' AND text =~ '^(window|globalThis)\\.(prompt|confirm|alert)\\s*\\(')"
+message   = "Avoid blocking `window.alert()` / `window.prompt()` / `window.confirm()` dialogs; use a native `<dialog>`."
+rationale = "Modern Web Guidance (`dialog`, `content-first-noise-reduction`) replaces synchronous browser popups with accessible `<dialog>` modals."
+
+[[js.module.where]]
+id        = "no-window-prompt-or-confirm"
+severity  = "warn"
+expr      = "none(ast, kind = 'call_expression' AND text =~ '^(window|globalThis)\\.(prompt|confirm|alert)\\s*\\(')"
+message   = "Avoid blocking `window.alert()` / `window.prompt()` / `window.confirm()` dialogs; use a native `<dialog>`."
+rationale = "Modern Web Guidance (`dialog`, `content-first-noise-reduction`) replaces synchronous browser popups with accessible `<dialog>` modals."
+
+[[jsx.module.where]]
+id        = "no-window-prompt-or-confirm"
+severity  = "warn"
+expr      = "none(ast, kind = 'call_expression' AND text =~ '^(window|globalThis)\\.(prompt|confirm|alert)\\s*\\(')"
+message   = "Avoid blocking `window.alert()` / `window.prompt()` / `window.confirm()` dialogs; use a native `<dialog>`."
+rationale = "Modern Web Guidance (`dialog`, `content-first-noise-reduction`) replaces synchronous browser popups with accessible `<dialog>` modals."
+
+[[ts.module.where]]
+id        = "no-parent-classlist-toggle"
+severity  = "warn"
+expr      = "none(ast, kind = 'call_expression' AND text =~ '(parentElement|closest\\([^)]*\\))\\.classList\\.(add|remove|toggle)\\s*\\(')"
+message   = "Consider replacing imperative parent `classList` toggling with a declarative CSS `:has()` selector."
+rationale = "Modern Web Guidance (`child-state-based-styling`) replaces JS parent-state class synchronization with CSS `:has()`."
+
+[[tsx.module.where]]
+id        = "no-parent-classlist-toggle"
+severity  = "warn"
+expr      = "none(ast, kind = 'call_expression' AND text =~ '(parentElement|closest\\([^)]*\\))\\.classList\\.(add|remove|toggle)\\s*\\(')"
+message   = "Consider replacing imperative parent `classList` toggling with a declarative CSS `:has()` selector."
+rationale = "Modern Web Guidance (`child-state-based-styling`) replaces JS parent-state class synchronization with CSS `:has()`."
+
+[[js.module.where]]
+id        = "no-parent-classlist-toggle"
+severity  = "warn"
+expr      = "none(ast, kind = 'call_expression' AND text =~ '(parentElement|closest\\([^)]*\\))\\.classList\\.(add|remove|toggle)\\s*\\(')"
+message   = "Consider replacing imperative parent `classList` toggling with a declarative CSS `:has()` selector."
+rationale = "Modern Web Guidance (`child-state-based-styling`) replaces JS parent-state class synchronization with CSS `:has()`."
+
+[[jsx.module.where]]
+id        = "no-parent-classlist-toggle"
+severity  = "warn"
+expr      = "none(ast, kind = 'call_expression' AND text =~ '(parentElement|closest\\([^)]*\\))\\.classList\\.(add|remove|toggle)\\s*\\(')"
+message   = "Consider replacing imperative parent `classList` toggling with a declarative CSS `:has()` selector."
+rationale = "Modern Web Guidance (`child-state-based-styling`) replaces JS parent-state class synchronization with CSS `:has()`."
+
+[[ts.module.where]]
+id        = "no-raf-layout-measure-loop"
+severity  = "warn"
+expr      = "none(ast, kind = 'call_expression' AND text =~ '^requestAnimationFrame\\s*\\(') OR none(ast, kind = 'call_expression' AND text =~ '\\.getBoundingClientRect\\s*\\(')"
+message   = "Avoid combining `requestAnimationFrame` loops with `getBoundingClientRect()` layout reads; prefer CSS Anchor Positioning or `ResizeObserver`."
+rationale = "Modern Web Guidance (`performance`, `popover`) avoids continuous 60fps layout polling loops."
+
+[[tsx.module.where]]
+id        = "no-raf-layout-measure-loop"
+severity  = "warn"
+expr      = "none(ast, kind = 'call_expression' AND text =~ '^requestAnimationFrame\\s*\\(') OR none(ast, kind = 'call_expression' AND text =~ '\\.getBoundingClientRect\\s*\\(')"
+message   = "Avoid combining `requestAnimationFrame` loops with `getBoundingClientRect()` layout reads; prefer CSS Anchor Positioning or `ResizeObserver`."
+rationale = "Modern Web Guidance (`performance`, `popover`) avoids continuous 60fps layout polling loops."
+
+[[js.module.where]]
+id        = "no-raf-layout-measure-loop"
+severity  = "warn"
+expr      = "none(ast, kind = 'call_expression' AND text =~ '^requestAnimationFrame\\s*\\(') OR none(ast, kind = 'call_expression' AND text =~ '\\.getBoundingClientRect\\s*\\(')"
+message   = "Avoid combining `requestAnimationFrame` loops with `getBoundingClientRect()` layout reads; prefer CSS Anchor Positioning or `ResizeObserver`."
+rationale = "Modern Web Guidance (`performance`, `popover`) avoids continuous 60fps layout polling loops."
+
+[[jsx.module.where]]
+id        = "no-raf-layout-measure-loop"
+severity  = "warn"
+expr      = "none(ast, kind = 'call_expression' AND text =~ '^requestAnimationFrame\\s*\\(') OR none(ast, kind = 'call_expression' AND text =~ '\\.getBoundingClientRect\\s*\\(')"
+message   = "Avoid combining `requestAnimationFrame` loops with `getBoundingClientRect()` layout reads; prefer CSS Anchor Positioning or `ResizeObserver`."
+rationale = "Modern Web Guidance (`performance`, `popover`) avoids continuous 60fps layout polling loops."
+
+[[refs.where]]
+id        = "no-legacy-web-packages"
+severity  = "warn"
+expr      = "(kind = 'imports_module' OR kind = 'imports_symbol' OR kind = 'reexports') => NOT target.segment('external_pkg') =~ '^(tippy\\.js|@tippyjs/react|autosize|moment|dialog-polyfill|quicklink|scrollreveal|aos|sal\\.js|wowjs|text-balancer|react-wrap-balancer|fitty|nouislider|rangeslider\\.js|humanize-duration|pretty-ms|lodash\\.groupby|clone-deep)$'"
+message   = "Legacy package `{actual}` has a native modern web platform replacement."
+rationale = "Modern Web Guidance replaces legacy browser packages (`tippy.js`, `autosize`, `moment`, `dialog-polyfill`, `quicklink`, `aos`, `scrollreveal`, `fitty`, `nouislider`, `humanize-duration`, `lodash.groupby`, `clone-deep`) with native HTML/CSS/JS platform features."

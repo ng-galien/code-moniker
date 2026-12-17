@@ -1,0 +1,162 @@
+# modern-web:security — Security, CSP, Subresource Integrity, and safe DOM sinks
+
+[[html.attribute.where]]
+id        = "no-unsafe-eval-csp"
+severity  = "error"
+expr      = "name = 'content' => text !~ 'unsafe-eval'"
+message   = "Content-Security-Policy must not enable `'unsafe-eval'`."
+rationale = "Modern Web Guidance (`security`) forbids `'unsafe-eval'` in CSP `script-src`; replace runtime codegen with precompiled or interpreter-based alternatives."
+
+[[html.element.where]]
+id        = "no-target-blank-without-noopener"
+severity  = "error"
+expr      = "name =~ '^a(~[0-9]+)?$' AND any(attribute, name = 'target' AND text =~ '_blank') => any(attribute, name = 'rel' AND text =~ 'noopener')"
+message   = "`<a target=\"_blank\">` must include `rel=\"noopener\"`."
+rationale = "Modern Web Guidance (`security`) recommends explicit `rel=\"noopener\"` on new-tab links for consistent reverse-tabnabbing defense."
+
+[[html.element.where]]
+id        = "subresource-integrity-cdn"
+severity  = "warn"
+expr      = "(name =~ '^script(~[0-9]+)?$' OR name =~ '^link(~[0-9]+)?$') AND any(attribute, (name = 'src' OR name = 'href') AND text =~ 'https://(cdnjs\\.cloudflare\\.com|cdn\\.jsdelivr\\.net|unpkg\\.com)/') => any(attribute, name = 'integrity')"
+message   = "Third-party CDN subresource should include a Subresource Integrity `integrity` attribute."
+rationale = "Modern Web Guidance (`secure-external-subresources`) protects external CDN scripts and stylesheets against supply-chain tampering with SRI."
+
+[[ts.module.where]]
+id        = "no-eval-or-new-function"
+severity  = "error"
+expr      = "none(ast, (kind = 'call_expression' AND text =~ '^eval\\s*\\(') OR (kind = 'new_expression' AND text =~ '^new\\s+Function\\b'))"
+message   = "Avoid `eval()` and `new Function()`; dynamic code execution breaks strict CSP without `'unsafe-eval'`."
+rationale = "Modern Web Guidance (`security`) prohibits dynamic code evaluation so CSP can drop `'unsafe-eval'`."
+
+[[tsx.module.where]]
+id        = "no-eval-or-new-function"
+severity  = "error"
+expr      = "none(ast, (kind = 'call_expression' AND text =~ '^eval\\s*\\(') OR (kind = 'new_expression' AND text =~ '^new\\s+Function\\b'))"
+message   = "Avoid `eval()` and `new Function()`; dynamic code execution breaks strict CSP without `'unsafe-eval'`."
+rationale = "Modern Web Guidance (`security`) prohibits dynamic code evaluation so CSP can drop `'unsafe-eval'`."
+
+[[js.module.where]]
+id        = "no-eval-or-new-function"
+severity  = "error"
+expr      = "none(ast, (kind = 'call_expression' AND text =~ '^eval\\s*\\(') OR (kind = 'new_expression' AND text =~ '^new\\s+Function\\b'))"
+message   = "Avoid `eval()` and `new Function()`; dynamic code execution breaks strict CSP without `'unsafe-eval'`."
+rationale = "Modern Web Guidance (`security`) prohibits dynamic code evaluation so CSP can drop `'unsafe-eval'`."
+
+[[jsx.module.where]]
+id        = "no-eval-or-new-function"
+severity  = "error"
+expr      = "none(ast, (kind = 'call_expression' AND text =~ '^eval\\s*\\(') OR (kind = 'new_expression' AND text =~ '^new\\s+Function\\b'))"
+message   = "Avoid `eval()` and `new Function()`; dynamic code execution breaks strict CSP without `'unsafe-eval'`."
+rationale = "Modern Web Guidance (`security`) prohibits dynamic code evaluation so CSP can drop `'unsafe-eval'`."
+
+[[ts.module.where]]
+id        = "no-wildcard-postmessage"
+severity  = "error"
+expr      = "none(ast, kind = 'call_expression' AND text =~ '\\.postMessage\\s*\\([^)]*,\\s*[\\x27\"]\\*[\\x27\"]\\s*\\)')"
+message   = "Avoid wildcard `\"*\"` targetOrigin in `postMessage()`; specify and pin the exact target origin."
+rationale = "Modern Web Guidance (`security`, `validate-origins`) requires explicit target origins for cross-document messaging."
+
+[[tsx.module.where]]
+id        = "no-wildcard-postmessage"
+severity  = "error"
+expr      = "none(ast, kind = 'call_expression' AND text =~ '\\.postMessage\\s*\\([^)]*,\\s*[\\x27\"]\\*[\\x27\"]\\s*\\)')"
+message   = "Avoid wildcard `\"*\"` targetOrigin in `postMessage()`; specify and pin the exact target origin."
+rationale = "Modern Web Guidance (`security`, `validate-origins`) requires explicit target origins for cross-document messaging."
+
+[[js.module.where]]
+id        = "no-wildcard-postmessage"
+severity  = "error"
+expr      = "none(ast, kind = 'call_expression' AND text =~ '\\.postMessage\\s*\\([^)]*,\\s*[\\x27\"]\\*[\\x27\"]\\s*\\)')"
+message   = "Avoid wildcard `\"*\"` targetOrigin in `postMessage()`; specify and pin the exact target origin."
+rationale = "Modern Web Guidance (`security`, `validate-origins`) requires explicit target origins for cross-document messaging."
+
+[[jsx.module.where]]
+id        = "no-wildcard-postmessage"
+severity  = "error"
+expr      = "none(ast, kind = 'call_expression' AND text =~ '\\.postMessage\\s*\\([^)]*,\\s*[\\x27\"]\\*[\\x27\"]\\s*\\)')"
+message   = "Avoid wildcard `\"*\"` targetOrigin in `postMessage()`; specify and pin the exact target origin."
+rationale = "Modern Web Guidance (`security`, `validate-origins`) requires explicit target origins for cross-document messaging."
+
+[[ts.module.where]]
+id        = "no-dompurify-innerhtml-sink"
+severity  = "warn"
+expr      = "none(ast, kind = 'assignment_expression' AND text =~ '\\.innerHTML\\s*=.*(DOMPurify|sanitizeHtml|sanitize)\\s*\\(')"
+message   = "Prefer native `Element.setHTML()` (with fallback) over `.innerHTML = sanitize(...)` sinks."
+rationale = "Modern Web Guidance (`sanitize-untrusted-html`) replaces manual sanitize-then-innerHTML sinks with native Sanitizer API `setHTML()`."
+
+[[tsx.module.where]]
+id        = "no-dompurify-innerhtml-sink"
+severity  = "warn"
+expr      = "none(ast, kind = 'assignment_expression' AND text =~ '\\.innerHTML\\s*=.*(DOMPurify|sanitizeHtml|sanitize)\\s*\\(')"
+message   = "Prefer native `Element.setHTML()` (with fallback) over `.innerHTML = sanitize(...)` sinks."
+rationale = "Modern Web Guidance (`sanitize-untrusted-html`) replaces manual sanitize-then-innerHTML sinks with native Sanitizer API `setHTML()`."
+
+[[js.module.where]]
+id        = "no-dompurify-innerhtml-sink"
+severity  = "warn"
+expr      = "none(ast, kind = 'assignment_expression' AND text =~ '\\.innerHTML\\s*=.*(DOMPurify|sanitizeHtml|sanitize)\\s*\\(')"
+message   = "Prefer native `Element.setHTML()` (with fallback) over `.innerHTML = sanitize(...)` sinks."
+rationale = "Modern Web Guidance (`sanitize-untrusted-html`) replaces manual sanitize-then-innerHTML sinks with native Sanitizer API `setHTML()`."
+
+[[jsx.module.where]]
+id        = "no-dompurify-innerhtml-sink"
+severity  = "warn"
+expr      = "none(ast, kind = 'assignment_expression' AND text =~ '\\.innerHTML\\s*=.*(DOMPurify|sanitizeHtml|sanitize)\\s*\\(')"
+message   = "Prefer native `Element.setHTML()` (with fallback) over `.innerHTML = sanitize(...)` sinks."
+rationale = "Modern Web Guidance (`sanitize-untrusted-html`) replaces manual sanitize-then-innerHTML sinks with native Sanitizer API `setHTML()`."
+
+[[ts.module.where]]
+id        = "no-raw-innerhtml-assignment"
+severity  = "warn"
+expr      = "none(ast, kind = 'assignment_expression' AND text =~ '\\.innerHTML\\s*=' AND text !~ '\\.innerHTML\\s*=\\s*([\\x27\"][\\x27\"]|``)$')"
+message   = "Avoid direct `.innerHTML = ...` assignments; use DOM APIs (`createElement`/`textContent`) or `setHTML()` for Trusted Types safety."
+rationale = "Modern Web Guidance (`security`, `trusted-types`) flags raw `innerHTML` sinks as XSS and Trusted Types blockers."
+
+[[tsx.module.where]]
+id        = "no-raw-innerhtml-assignment"
+severity  = "warn"
+expr      = "none(ast, kind = 'assignment_expression' AND text =~ '\\.innerHTML\\s*=' AND text !~ '\\.innerHTML\\s*=\\s*([\\x27\"][\\x27\"]|``)$')"
+message   = "Avoid direct `.innerHTML = ...` assignments; use DOM APIs (`createElement`/`textContent`) or `setHTML()` for Trusted Types safety."
+rationale = "Modern Web Guidance (`security`, `trusted-types`) flags raw `innerHTML` sinks as XSS and Trusted Types blockers."
+
+[[js.module.where]]
+id        = "no-raw-innerhtml-assignment"
+severity  = "warn"
+expr      = "none(ast, kind = 'assignment_expression' AND text =~ '\\.innerHTML\\s*=' AND text !~ '\\.innerHTML\\s*=\\s*([\\x27\"][\\x27\"]|``)$')"
+message   = "Avoid direct `.innerHTML = ...` assignments; use DOM APIs (`createElement`/`textContent`) or `setHTML()` for Trusted Types safety."
+rationale = "Modern Web Guidance (`security`, `trusted-types`) flags raw `innerHTML` sinks as XSS and Trusted Types blockers."
+
+[[jsx.module.where]]
+id        = "no-raw-innerhtml-assignment"
+severity  = "warn"
+expr      = "none(ast, kind = 'assignment_expression' AND text =~ '\\.innerHTML\\s*=' AND text !~ '\\.innerHTML\\s*=\\s*([\\x27\"][\\x27\"]|``)$')"
+message   = "Avoid direct `.innerHTML = ...` assignments; use DOM APIs (`createElement`/`textContent`) or `setHTML()` for Trusted Types safety."
+rationale = "Modern Web Guidance (`security`, `trusted-types`) flags raw `innerHTML` sinks as XSS and Trusted Types blockers."
+
+[[ts.module.where]]
+id        = "no-navigator-platform-without-uach"
+severity  = "warn"
+expr      = "none(ast, kind = 'member_expression' AND text = 'navigator.platform') OR any(ast, kind = 'member_expression' AND text =~ 'userAgentData')"
+message   = "Prefer `navigator.userAgentData?.platform` before falling back to deprecated `navigator.platform`."
+rationale = "Modern Web Guidance (`privacy`) replaces legacy `navigator.platform` fingerprinting surfaces with User-Agent Client Hints."
+
+[[tsx.module.where]]
+id        = "no-navigator-platform-without-uach"
+severity  = "warn"
+expr      = "none(ast, kind = 'member_expression' AND text = 'navigator.platform') OR any(ast, kind = 'member_expression' AND text =~ 'userAgentData')"
+message   = "Prefer `navigator.userAgentData?.platform` before falling back to deprecated `navigator.platform`."
+rationale = "Modern Web Guidance (`privacy`) replaces legacy `navigator.platform` fingerprinting surfaces with User-Agent Client Hints."
+
+[[js.module.where]]
+id        = "no-navigator-platform-without-uach"
+severity  = "warn"
+expr      = "none(ast, kind = 'member_expression' AND text = 'navigator.platform') OR any(ast, kind = 'member_expression' AND text =~ 'userAgentData')"
+message   = "Prefer `navigator.userAgentData?.platform` before falling back to deprecated `navigator.platform`."
+rationale = "Modern Web Guidance (`privacy`) replaces legacy `navigator.platform` fingerprinting surfaces with User-Agent Client Hints."
+
+[[jsx.module.where]]
+id        = "no-navigator-platform-without-uach"
+severity  = "warn"
+expr      = "none(ast, kind = 'member_expression' AND text = 'navigator.platform') OR any(ast, kind = 'member_expression' AND text =~ 'userAgentData')"
+message   = "Prefer `navigator.userAgentData?.platform` before falling back to deprecated `navigator.platform`."
+rationale = "Modern Web Guidance (`privacy`) replaces legacy `navigator.platform` fingerprinting surfaces with User-Agent Client Hints."

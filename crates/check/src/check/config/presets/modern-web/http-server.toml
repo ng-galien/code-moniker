@@ -1,0 +1,57 @@
+# modern-web:http-server — Conditional feature switch for Node/Express/WebSocket HTTP servers
+
+[[ts.module.where]]
+id        = "no-express-html-error-send"
+severity  = "error"
+expr      = "none(ast, kind = 'call_expression' AND text =~ '\\.status\\s*\\(\\s*[45][0-9]{2}\\s*\\)\\.send\\s*\\(')"
+message   = "Express `res.status(4xx/5xx).send(...)` defaults to `text/html` and can reflect untrusted HTML; use `.type(\"text/plain\").send(...)` or `.json(...)`."
+rationale = "Modern Web Guidance (`security`) prevents reflected HTML/XSS injection on error endpoints by forcing `text/plain` or JSON content types."
+
+[[js.module.where]]
+id        = "no-express-html-error-send"
+severity  = "error"
+expr      = "none(ast, kind = 'call_expression' AND text =~ '\\.status\\s*\\(\\s*[45][0-9]{2}\\s*\\)\\.send\\s*\\(')"
+message   = "Express `res.status(4xx/5xx).send(...)` defaults to `text/html` and can reflect untrusted HTML; use `.type(\"text/plain\").send(...)` or `.json(...)`."
+rationale = "Modern Web Guidance (`security`) prevents reflected HTML/XSS injection on error endpoints by forcing `text/plain` or JSON content types."
+
+[[ts.module.where]]
+id        = "server-sets-security-headers"
+severity  = "warn"
+expr      = "any(ast, kind = 'call_expression' AND text =~ '^express\\s*\\(') => any(ast, kind = 'string' AND text =~ '(?i)X-Content-Type-Options|Referrer-Policy|Permissions-Policy') OR any(ast, kind = 'call_expression' AND text =~ '^helmet\\s*\\(')"
+message   = "HTTP server module calling `express()` does not configure baseline security headers (`X-Content-Type-Options: nosniff`, `Referrer-Policy`, `Permissions-Policy`, or `helmet()`)."
+rationale = "Modern Web Guidance (`security`) requires baseline HTTP security headers on every web server entrypoint."
+
+[[js.module.where]]
+id        = "server-sets-security-headers"
+severity  = "warn"
+expr      = "any(ast, kind = 'call_expression' AND text =~ '^express\\s*\\(') => any(ast, kind = 'string' AND text =~ '(?i)X-Content-Type-Options|Referrer-Policy|Permissions-Policy') OR any(ast, kind = 'call_expression' AND text =~ '^helmet\\s*\\(')"
+message   = "HTTP server module calling `express()` does not configure baseline security headers (`X-Content-Type-Options: nosniff`, `Referrer-Policy`, `Permissions-Policy`, or `helmet()`)."
+rationale = "Modern Web Guidance (`security`) requires baseline HTTP security headers on every web server entrypoint."
+
+[[ts.module.where]]
+id        = "ws-no-wildcard-origin-host"
+severity  = "warn"
+expr      = "any(ast, kind = 'new_expression' AND text =~ 'WebSocketServer') => none(ast, kind = 'string' AND text =~ '0\\.0\\.0\\.0')"
+message   = "WebSocket server module allows `0.0.0.0` origin or host; restrict WebSocket upgrade checks to exact scheme + hostname + port."
+rationale = "Modern Web Guidance (`security`) prevents cross-site WebSocket hijacking (CSWSH) by requiring strict `Origin` matching."
+
+[[js.module.where]]
+id        = "ws-no-wildcard-origin-host"
+severity  = "warn"
+expr      = "any(ast, kind = 'new_expression' AND text =~ 'WebSocketServer') => none(ast, kind = 'string' AND text =~ '0\\.0\\.0\\.0')"
+message   = "WebSocket server module allows `0.0.0.0` origin or host; restrict WebSocket upgrade checks to exact scheme + hostname + port."
+rationale = "Modern Web Guidance (`security`) prevents cross-site WebSocket hijacking (CSWSH) by requiring strict `Origin` matching."
+
+[[ts.module.where]]
+id        = "oauth-sets-no-store"
+severity  = "warn"
+expr      = "any(ast, kind = 'string' AND text =~ 'oauth|authorization_code') => any(ast, kind = 'string' AND text =~ '(?i)no-store')"
+message   = "OAuth route/client module should set `Cache-Control: no-store` on sensitive authorization/token responses."
+rationale = "Modern Web Guidance (`security`, `privacy`) prevents caching of OAuth tokens and authorization responses."
+
+[[js.module.where]]
+id        = "oauth-sets-no-store"
+severity  = "warn"
+expr      = "any(ast, kind = 'string' AND text =~ 'oauth|authorization_code') => any(ast, kind = 'string' AND text =~ '(?i)no-store')"
+message   = "OAuth route/client module should set `Cache-Control: no-store` on sensitive authorization/token responses."
+rationale = "Modern Web Guidance (`security`, `privacy`) prevents caching of OAuth tokens and authorization responses."

@@ -11,7 +11,10 @@ use thiserror::Error;
 use code_moniker_core::core::shape::Shape;
 use code_moniker_core::lang::Lang;
 
-pub use presets::{BuiltinPreset, available_preset_names, builtin_preset, builtin_presets};
+pub use presets::{
+	ActivePresetFeature, BuiltinPreset, PresetFeature, PresetFeatureConfig, available_preset_names,
+	builtin_preset, builtin_presets, resolve_preset_specs,
+};
 
 const DEFAULT_PRESET: &str = include_str!("presets/default.toml");
 
@@ -28,6 +31,8 @@ pub struct Config {
 	pub default_rules: Option<bool>,
 	#[serde(default)]
 	pub presets: Vec<String>,
+	#[serde(default)]
+	pub preset: HashMap<String, PresetFeatureConfig>,
 	#[serde(default)]
 	pub rules: RulesConfig,
 	#[serde(default)]
@@ -347,6 +352,12 @@ pub enum ConfigError {
 	},
 	#[error("unknown preset `{name}` (available: {available})")]
 	UnknownPreset { name: String, available: String },
+	#[error("unknown feature `{feature}` for preset `{preset}` (available: {available})")]
+	UnknownPresetFeature {
+		preset: String,
+		feature: String,
+		available: String,
+	},
 	#[error("user config `{path}`: {error}")]
 	UserConfig {
 		path: String,
@@ -715,45 +726,35 @@ struct LoadedConfig {
 	source: Option<String>,
 }
 
-fn collect_active_presets(
-	project: &ProjectConfig,
-	cli_presets: &[String],
-	inline: &[Config],
-) -> Vec<String> {
-	let mut seen = HashSet::new();
-	let mut ordered = Vec::new();
-	let project_presets = project
-		.root
-		.as_ref()
-		.map(|loaded| loaded.config.presets.as_slice())
-		.unwrap_or(&[]);
-	for name in project_presets
-		.iter()
-		.chain(cli_presets.iter())
-		.chain(inline.iter().flat_map(|cfg| cfg.presets.iter()))
-	{
-		if seen.insert(name.as_str()) {
-			ordered.push(name.clone());
-		}
-	}
-	ordered
-}
-
 fn load_with_project(
 	project: ProjectConfig,
 	include_defaults: bool,
 	cli_presets: &[String],
 	inline: Vec<Config>,
 ) -> Result<Config, ConfigError> {
-	let active_presets = collect_active_presets(&project, cli_presets, &inline);
+	let empty_specs: Vec<String> = Vec::new();
+	let empty_tables: HashMap<String, PresetFeatureConfig> = HashMap::new();
+	let (project_specs, project_tables) = project
+		.root
+		.as_ref()
+		.map(|loaded| (&loaded.config.presets, &loaded.config.preset))
+		.unwrap_or((&empty_specs, &empty_tables));
+	let active_features = presets::resolve_active_preset_features(
+		project_specs,
+		project_tables,
+		cli_presets,
+		inline
+			.iter()
+			.map(|cfg| (cfg.presets.as_slice(), &cfg.preset)),
+	)?;
 	let mut cfg = if include_defaults {
 		load_default()?
 	} else {
 		Config::default()
 	};
 	cfg.default_rules = Some(include_defaults);
-	for preset_name in &active_presets {
-		let preset_cfg = presets::load_builtin_preset(preset_name)?;
+	for active in &active_features {
+		let preset_cfg = presets::load_preset_feature(*active)?;
 		merge_into(&mut cfg, preset_cfg);
 	}
 	if let Some(mut user) = project.root {
@@ -770,7 +771,10 @@ fn load_with_project(
 		);
 		merge_into(&mut cfg, inline);
 	}
-	cfg.presets = active_presets;
+	cfg.presets = active_features
+		.iter()
+		.map(|active| active.selector())
+		.collect();
 	rebuild_rule_sources(&mut cfg);
 	validate_scoped_rule_ids(&cfg, "<effective config>")?;
 	Ok(cfg)
