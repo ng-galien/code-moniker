@@ -171,8 +171,30 @@ button, input, textarea, select {
 
 .telemetry-root {
 	max-width: 260px;
+	min-width: 0;
 	overflow: hidden;
 	text-overflow: ellipsis;
+}
+
+.telemetry-strip > * {
+	flex-shrink: 0;
+}
+
+.telemetry-strip > .telemetry-root {
+	flex-shrink: 1;
+}
+
+@media (max-width: 1320px) {
+	.wide-only {
+		display: none;
+	}
+	.telemetry-strip > .telemetry-item:nth-child(n + 5) {
+		display: none;
+	}
+
+	.palette-trigger > span:nth-child(2) {
+		display: none;
+	}
 }
 
 .topbar-actions {
@@ -919,12 +941,23 @@ button, input, textarea, select {
 
 .feature-grid {
 	display: grid;
-	grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+	grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr));
 	gap: 6px;
 	padding: 10px;
 }
 
+.feature-item > div {
+	min-width: 0;
+	overflow-wrap: anywhere;
+}
+
+.preset-header .mono {
+	white-space: nowrap;
+	flex-shrink: 0;
+}
+
 .feature-item {
+	min-width: 0;
 	display: flex;
 	align-items: flex-start;
 	gap: 8px;
@@ -1053,6 +1086,7 @@ button, input, textarea, select {
 	display: inline-flex;
 	align-items: center;
 	gap: 2px;
+	flex: 0 1 auto;
 	min-width: 0;
 	overflow: hidden;
 	white-space: nowrap;
@@ -1079,12 +1113,22 @@ button, input, textarea, select {
 	color: var(--accent);
 }
 
+.code-crumb-dir,
+.code-crumb-btn,
+.code-crumb-sep {
+	flex-shrink: 1;
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
 .code-crumb-dir {
 	color: var(--ink-secondary);
 	font-size: 0.75rem;
 }
 
 .code-crumb-file {
+	flex-shrink: 0;
 	color: var(--ink-primary);
 	font-weight: 700;
 	font-size: 0.8125rem;
@@ -1429,7 +1473,22 @@ button, input, textarea, select {
 	display: flex;
 	align-items: center;
 	gap: 4px;
-	flex-wrap: wrap;
+	flex-wrap: nowrap;
+	min-width: 0;
+}
+
+.src-filter-row .btn {
+	flex-shrink: 0;
+}
+
+.src-filter-row .cselect {
+	flex: 1 1 0;
+	min-width: 0;
+}
+
+.src-filter-row .cselect-trigger {
+	width: 100%;
+	min-width: 0;
 }
 
 .src-tree-scroll {

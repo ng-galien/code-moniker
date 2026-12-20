@@ -136,6 +136,10 @@ export function CodeView({
 	}, []);
 
 	const breadcrumbs = useMemo(() => pathBreadcrumbs(file), [file]);
+	const shownCrumbs = useMemo(() => {
+		if (breadcrumbs.length <= 3) return breadcrumbs;
+		return [{ label: "…", path: "" }, ...breadcrumbs.slice(-2)];
+	}, [breadcrumbs]);
 
 	const violationsByLine = useMemo(() => {
 		const map = new Map<number, MinimalViolation[]>();
@@ -345,8 +349,16 @@ export function CodeView({
 				<div className="code-toolbar">
 					<div className="code-toolbar-left">
 						<div className="code-breadcrumbs" title={file}>
-							{breadcrumbs.map((crumb, idx) => {
-								const isLast = idx === breadcrumbs.length - 1;
+							{shownCrumbs.map((crumb, idx) => {
+								const isLast = idx === shownCrumbs.length - 1;
+								if (crumb.path === "") {
+									return (
+										<Fragment key="ellipsis">
+											{idx > 0 && <span className="code-crumb-sep">›</span>}
+											<span className="code-crumb-dir mono" title={file}>…</span>
+										</Fragment>
+								);
+								}
 								return (
 									<Fragment key={crumb.path}>
 										{idx > 0 && <span className="code-crumb-sep">›</span>}

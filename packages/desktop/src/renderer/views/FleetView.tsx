@@ -85,13 +85,13 @@ export function FleetView({
 						<Icon name="folder" size={16} />
 						<span>Ouvrir…</span>
 					</button>
-					<button type="button" className="btn" onClick={onRefresh}>
+					<button type="button" className="btn" aria-label="Actualiser" onClick={onRefresh}>
 						<Icon name="refresh" size={16} />
-						<span>Actualiser</span>
+						<span className="wide-only">Actualiser</span>
 					</button>
-					<button type="button" className="btn" onClick={onReconnect}>
+					<button type="button" className="btn" aria-label="Reconnecter" onClick={onReconnect}>
 						<Icon name="reconnect" size={16} />
-						<span>Reconnecter</span>
+						<span className="wide-only">Reconnecter</span>
 					</button>
 				</div>
 			</div>
@@ -110,12 +110,12 @@ export function FleetView({
 							<th className="sortable" onClick={() => toggleSort("workspaceRoot")}>Dépôt racine</th>
 							<th className="sortable" onClick={() => toggleSort("state")}>État</th>
 							<th className="sortable" onClick={() => toggleSort("pid")}>PID</th>
-							<th>Point d'accès</th>
+							<th className="wide-only">Point d'accès</th>
 							<th className="sortable" onClick={() => toggleSort("generation")}>Gén.</th>
 							<th className="sortable" onClick={() => toggleSort("symbolsCount")}>Symboles</th>
 							<th>Fichiers</th>
 							<th>Réf.</th>
-							<th>Version</th>
+							<th className="wide-only">Version</th>
 							<th>Actions</th>
 						</tr>
 					</thead>
@@ -136,7 +136,7 @@ export function FleetView({
 										<StateBadge state={entry.state} />
 									</td>
 									<td className="mono">{entry.pid}</td>
-									<td className="mono muted">{entry.endpoint}</td>
+									<td className="mono muted wide-only">{entry.endpoint}</td>
 									<td className="mono" title={entry.capabilities?.join(", ") ?? ""}>
 										{entry.generation !== undefined ? `gén. ${entry.generation}` : "—"}
 									</td>
@@ -149,7 +149,7 @@ export function FleetView({
 									<td className="mono num">
 										{entry.referencesCount !== undefined ? formatInt(entry.referencesCount) : "—"}
 									</td>
-									<td className="mono" title={entry.heartbeatMs > 0 ? `Battement : ${formatTimestamp(entry.heartbeatMs)}` : undefined}>
+									<td className="mono wide-only" title={entry.heartbeatMs > 0 ? `Battement : ${formatTimestamp(entry.heartbeatMs)}` : undefined}>
 										{entry.version ?? "—"}
 									</td>
 									<td>

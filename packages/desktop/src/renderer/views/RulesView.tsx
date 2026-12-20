@@ -334,7 +334,7 @@ export function RulesView({
 													onChange={() => togglePreset(preset.name)}
 													style={{ accentColor: "var(--accent)" }}
 												/>
-												<span className="mono">{preset.name}</span>
+												<span className="mono" style={{ whiteSpace: "nowrap", flexShrink: 0 }}>{preset.name}</span>
 											</label>
 											{!activePreset && (
 												<span className="telemetry-item muted">inactif</span>
