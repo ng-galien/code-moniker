@@ -1,0 +1,34 @@
+{
+  "version": 1,
+  "volatile": [
+    {
+      "name": "iso-timestamp",
+      "description": "Horodatages ISO 8601 retournés par le serveur ou affichés dans l'interface.",
+      "pattern": "\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d+)?Z?",
+      "measures": ["aria", "text", "network", "url", "body"]
+    },
+    {
+      "name": "local-timestamp",
+      "description": "Horodatages formatés YYYY-MM-DD HH:MM:SS affichés dans les états de flotte et rapports.",
+      "pattern": "\\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2}:\\d{2}",
+      "measures": ["aria", "text", "body"]
+    },
+    {
+      "name": "elapsed-ms",
+      "description": "Durées d'exécution variables affichées en millisecondes.",
+      "pattern": "\\b\\d+(?:[.,]\\d+)?\\s*ms\\b",
+      "measures": ["text", "body"]
+    },
+    {
+      "name": "loopback-port",
+      "description": "Ports loopback dynamiques des démons locaux.",
+      "pattern": "(?<=127\\.0\\.0\\.1:)\\d{2,5}",
+      "measures": ["text", "network", "body"]
+    }
+  ],
+  "budgets": {
+    "requests": { "ratio": 0.5, "absolute": 10 },
+    "latencyMs": { "ratio": 3, "absolute": 3000 },
+    "pageHeight": { "ratio": 0.25, "absolute": 40 }
+  }
+}

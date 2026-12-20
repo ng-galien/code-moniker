@@ -1,0 +1,58 @@
+{
+  "version": 1,
+  "name": "code-moniker-desktop",
+  "baseUrl": "http://127.0.0.1:4476",
+  "health": "/health",
+  "start": {
+    "cwd": ".",
+    "command": [
+      "node",
+      "--inspect=127.0.0.1:9346",
+      "bench/server.mjs"
+    ],
+    "env": {
+      "APP_PORT": "4476",
+      "PORT": "4476",
+      "HOST": "127.0.0.1",
+      "CODE_MONIKER_DESKTOP_WORKSPACE": "../..",
+      "OTEL_SERVICE_NAME": "code-moniker-desktop",
+      "OTEL_METRICS_EXPORTER": "none",
+      "OTEL_LOGS_EXPORTER": "none",
+      "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT": "${OTLP_TRACES_ENDPOINT}"
+    }
+  },
+  "traces": {
+    "protocol": "otlp-http-json",
+    "propagation": "w3c-traceparent"
+  },
+  "coverage": {
+    "server": {
+      "adapter": "v8-inspector",
+      "address": "127.0.0.1:9346"
+    },
+    "browser": {
+      "adapter": "chromium-v8"
+    }
+  },
+  "sources": [
+    {
+      "dir": "src/main",
+      "side": "server",
+      "extensions": [".ts"]
+    },
+    {
+      "dir": "src/shared",
+      "side": "server",
+      "extensions": [".ts"]
+    },
+    {
+      "dir": "src/renderer",
+      "side": "browser",
+      "extensions": [".ts", ".tsx", ".css"],
+      "urlPrefix": "/"
+    }
+  ],
+  "rules": "bench/rules.json",
+  "invariants": "bench/invariants.json",
+  "display": "bench/display.json"
+}

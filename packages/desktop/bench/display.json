@@ -1,0 +1,74 @@
+{
+  "version": 1,
+  "description": "Profil d'affichage CTB pour l'application workbench minérale/ardoise @code-moniker/desktop.",
+  "widths": [1080, 1280, 1480],
+  "heights": { "touch": 844, "pointer": 920 },
+  "touchBelow": 768,
+  "thresholds": true,
+  "keyAttribute": "data-testid",
+  "formField": {
+    "boxSelector": ".input, .textarea",
+    "controlSelector": ".input, .textarea",
+    "rest": { "color": "#CBD5E1", "width": 1 },
+    "focus": { "color": "#2563EB", "width": 1 },
+    "error": null,
+    "allowBackground": true
+  },
+  "rules": {
+    "painted-target-size": { "enabled": true, "severity": "indicator" },
+    "truncated-heading": { "enabled": true, "severity": "indicator" },
+    "warm-tint": { "enabled": true, "severity": "error" },
+    "font-family": {
+      "enabled": true,
+      "severity": "error",
+      "params": {
+        "expected": "-apple-system",
+        "exemptSelector": "pre, code, kbd, samp, .mono, .code-line, [contenteditable=true]"
+      }
+    },
+    "button-icon-unity": { "enabled": true, "severity": "error" },
+    "form-field": { "enabled": true, "severity": "error" },
+    "duplicate-command": {
+      "enabled": true,
+      "severity": "error",
+      "params": {
+        "headerSelector": ".topbar"
+      }
+    },
+    "menu-icons": {
+      "enabled": true,
+      "severity": "indicator",
+      "params": {
+        "selector": ".rail-btn"
+      }
+    },
+    "section-header": { "enabled": true, "severity": "indicator" },
+    "list-item-fill": { "enabled": true, "severity": "indicator" },
+    "list-item-lone-small": { "enabled": true, "severity": "indicator" },
+    "list-item-height-per-row": { "enabled": true, "severity": "indicator" },
+    "list-item-trailing-icon": { "enabled": true, "severity": "indicator" },
+    "density-coverage": { "enabled": true, "severity": "indicator" },
+    "density-elements": { "enabled": true, "severity": "indicator" },
+    "density-text-blocks": { "enabled": true, "severity": "indicator" },
+    "void-largest-gap": { "enabled": true, "severity": "indicator" },
+    "void-bottom": { "enabled": true, "severity": "indicator" },
+    "void-side-bias": { "enabled": true, "severity": "indicator" },
+    "balance-horizontal": { "enabled": true, "severity": "indicator" },
+    "balance-vertical": { "enabled": true, "severity": "indicator" },
+    "balance-alignment-axes": { "enabled": true, "severity": "indicator" },
+    "balance-spacing-values": { "enabled": true, "severity": "indicator" },
+    "load-font-sizes": { "enabled": true, "severity": "indicator" },
+    "load-font-weights": { "enabled": true, "severity": "indicator" },
+    "load-actions": { "enabled": true, "severity": "indicator" },
+    "active-state-contrast": { "enabled": true, "severity": "indicator" },
+    "repeated-text": { "enabled": true, "severity": "indicator" },
+    "component-size-consistency": { "enabled": true, "severity": "indicator" }
+  },
+  "design": [
+    { "name": "fond principal", "selector": "body", "property": "background-color", "expected": "#F8FAFC" },
+    { "name": "texte principal", "selector": "body", "property": "color", "expected": "#0F172A" },
+    { "name": "fond barre supérieure", "selector": ".topbar", "property": "background-color", "expected": "#FFFFFF" },
+    { "name": "bordure barre supérieure", "selector": ".topbar", "property": "border-bottom-color", "expected": "#E2E8F0" }
+  ],
+  "exceptions": []
+}
