@@ -48,7 +48,7 @@ components = [
   "roaring-bitmap",
   "rules",
   "sdk",
-  "vscode",
+  "desktop",
   "workspace",
   "index@workspace",
 ]
@@ -176,13 +176,13 @@ source_group_membership_projection = "kind = 'fn' AND name = 'configured_source_
 source_file_extraction_context = "kind = 'method' AND name = 'extraction_context' AND moniker ~ '**/dir:crates/dir:workspace/dir:src/module:sources/struct:SourceFile/**'"
 source_group_linkage_lookup = "kind = 'fn' AND name = 'group_of' AND moniker ~ '**/dir:crates/dir:workspace/dir:src/module:linkage/module:source_groups/**'"
 node_daemon_process_spawn = "kind = 'fn' AND name = 'tryLaunchDetached' AND moniker ~ '**/dir:packages/dir:client/dir:src/module:node/**'"
-vscode_daemon_session = "kind = 'class' AND name = 'DaemonSession' AND moniker ~ '**/dir:vscode-extension/dir:src/module:daemon/module:session/**'"
-vscode_daemon_connect_policy = "kind = 'method' AND name = 'doConnect' AND moniker ~ '**/dir:vscode-extension/dir:src/module:daemon/module:session/**'"
+desktop_daemon_session = "kind = 'class' AND name = 'DaemonSession' AND moniker ~ '**/dir:packages/dir:desktop/dir:src/dir:main/module:daemonSession/**'"
+desktop_daemon_connect_policy = "kind = 'method' AND name = 'doConnect' AND moniker ~ '**/dir:packages/dir:desktop/dir:src/dir:main/module:daemonSession/**'"
 daemon_lifecycle_consumer = """
   moniker ~ '**/dir:crates/dir:cli/dir:src/module:query/**'
   OR moniker ~ '**/dir:crates/dir:cli/dir:src/module:mcp/module:context/**'
   OR moniker ~ '**/dir:packages/dir:client/dir:src/module:node/**'
-  OR moniker ~ '**/dir:vscode-extension/dir:src/module:daemon/module:session/**'
+  OR moniker ~ '**/dir:packages/dir:desktop/dir:src/dir:main/module:daemonSession/**'
 """
 
 # Named wire contracts emitted by the daemon schema. ViewReadResult inlines its
@@ -203,8 +203,8 @@ uris = [
   "**/crates/core/vendor/tree-sitter-plpgsql/src/parser.c",
   "**/crates/core/vendor/tree-sitter-plpgsql/src/scanner.c",
   "**/crates/core/vendor/tree-sitter-plpgsql/src/tree_sitter/**",
-  "**/vscode-extension/dist/**",
-  "**/vscode-extension/media/**",
+  "**/packages/desktop/dist/**",
+  "**/packages/city-map/preview-dist/**",
 ]
 
 [profiles.agent]
@@ -979,17 +979,17 @@ message   = "Daemon consumers must return `workspace_loading` instead of hiding 
 rationale = "Retry timing belongs to the caller UX; embedding it in adapters duplicates lifecycle policy and couples correctness to corpus size."
 
 [[ts.class.where]]
-id        = "vscode-session-separates-process-and-workspace-state"
+id        = "desktop-session-separates-process-and-workspace-state"
 severity  = "error"
-expr      = "NOT $vscode_daemon_session OR (text =~ 'connectionStatus\\s*:\\s*DaemonConnectionStatus' AND text =~ 'workspacePhase\\??\\s*:\\s*WorkspacePhase' AND NOT text =~ '(?m)^\\s*status\\s*:\\s*DaemonStatus')"
-message   = "VS Code must store connection status and the canonical workspace phase separately; a combined mutable status recreates the daemon state machine."
-rationale = "The extension may derive a presentation label, but process availability and index readiness have different owners and recovery policies."
+expr      = "NOT $desktop_daemon_session OR (text =~ 'connectionStatus\\s*:\\s*DaemonConnectionStatus' AND text =~ 'workspacePhase\\??\\s*:\\s*WorkspacePhase' AND NOT text =~ '(?m)^\\s*status\\s*:\\s*DaemonStatus')"
+message   = "Desktop DaemonSession must store connection status and the canonical workspace phase separately; a combined mutable status recreates the daemon state machine."
+rationale = "The desktop app may derive a presentation label, but process availability and index readiness have different owners and recovery policies."
 
 [[ts.method.where]]
-id        = "vscode-protocol-recovery-is-directional"
+id        = "desktop-protocol-recovery-is-directional"
 severity  = "error"
-expr      = "NOT $vscode_daemon_connect_policy OR text =~ '(?s)ProtocolMismatchError.*direction !== \"daemon_older\".*throw error.*relaunchAndReconnect'"
-message   = "VS Code may recycle only an older daemon; a newer daemon must be preserved for its newer clients."
+expr      = "NOT $desktop_daemon_connect_policy OR text =~ '(?s)ProtocolMismatchError.*direction !== \"daemon_older\".*throw error.*relaunchAndReconnect'"
+message   = "Desktop DaemonSession may recycle only an older daemon; a newer daemon must be preserved for its newer clients."
 rationale = "The UI launcher must obey the same directional protocol policy as the Rust connect-or-start owner."
 
 # ─── Hex / Layering ─────────────────────────────────────────────────

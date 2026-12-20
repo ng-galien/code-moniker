@@ -10,12 +10,12 @@ import { fileURLToPath } from "node:url";
 const scriptDir = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(scriptDir, "..");
 const require = createRequire(import.meta.url);
-const ts = require(path.join(repoRoot, "vscode-extension/node_modules/typescript"));
+const ts = require(path.join(repoRoot, "packages/desktop/node_modules/typescript"));
 const tsPackage = require(path.join(
 	repoRoot,
-	"vscode-extension/node_modules/typescript/package.json",
+	"packages/desktop/node_modules/typescript/package.json",
 ));
-const libDir = path.join(repoRoot, "vscode-extension/node_modules/typescript/lib");
+const libDir = path.join(repoRoot, "packages/desktop/node_modules/typescript/lib");
 const output =
 	process.argv[2] ??
 	path.join(repoRoot, "crates/core/src/lang/ts/sdk_catalog_generated.rs");

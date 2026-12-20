@@ -321,31 +321,22 @@ installer, and hooks.
 cargo install code-moniker --no-default-features
 ```
 
-## VS Code extension (beta)
+## Desktop application
 
-The repository also ships a beta VS Code extension for day-to-day rule work:
-workspace rule files, daemon-backed symbols, check diagnostics, and bundled
-`.cm.md` learning scenarios are available from the **Code Moniker** activity
-bar. The extension evolves independently from the CLI; use the platform-specific
-VSIX that embeds a compatible `code-moniker` binary. Its beta releases use
-separate `extension-v<version>` GitHub tags; the CLI `v<version>` releases only
-contain the standalone binary archives. The current beta is available for
-macOS and Linux; a Windows VSIX is not yet published.
-
-For source development, build the CLI, package the extension, and install the
-generated `.vsix`:
+The `@code-moniker/desktop` Electron app (`packages/desktop`) connects directly
+to resident Code Moniker daemons via `@code-moniker/client` and embeds
+`@code-moniker/city-map`:
 
 ```sh
-cargo install --path crates/cli --features mcp
-npm --prefix packages/client ci
-cd vscode-extension
-npm ci
-npm run package
-code --install-extension code-moniker-0.5.0.vsix
+npm --prefix packages/client run build
+npm --prefix packages/city-map run build
+npm --prefix packages/desktop run build
+npm --prefix packages/desktop start
 ```
 
-See [VS Code extension](docs/vscode-extension.md) for requirements, settings,
-source installation, and development workflow.
+See [Desktop application](docs/desktop.md) for the integrated views (fleet, 3D/plan
+city map, rules and presets, 2D symbol graph, Git impact, agents, and `.cm.md`
+scenarios) and environment flags.
 
 ## First CLI run
 
@@ -441,7 +432,7 @@ Start with the page that matches the task:
 | List manifest dependencies | [Manifest](docs/cli/manifest.md) |
 | Lint a repository with rules | [Check](docs/cli/check.md) |
 | Write rule expressions | [Rule DSL](docs/cli/check-dsl.md) |
-| Use the VS Code workbench extension | [VS Code extension](docs/vscode-extension.md) |
+| Use the Electron desktop workbench | [Desktop application](docs/desktop.md) |
 | Wire checks into agent hooks or CI | [Agent integration and hooks](docs/cli/agent.md) |
 | Query a published workspace index | [Indexed Query DSL](docs/cli/query.md) |
 | Run or query resident workspaces | [Daemon](docs/daemon.md) |

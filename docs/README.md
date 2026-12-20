@@ -33,7 +33,7 @@ and anti-duplication rules are recorded in the
 | Language vocabulary | `code-moniker langs`, `code-moniker shapes`, `rules learn languages` | [Extract](cli/extract.md) | [Languages and shapes](cli/langs.md) |
 | Resident service | `code-moniker daemon list`, `daemon status` | [Workspace Daemon](daemon.md) | [Daemon schema](schema/daemon.schema.json) |
 | TypeScript integration | Package exports and generated types | [`@code-moniker/client`](../packages/client/README.md) | [Generated client types](../packages/client/src/generated.ts) |
-| VS Code | Activity bar and command palette | [VS Code extension](vscode-extension.md) | [Extension package README](../vscode-extension/README.md) |
+| Desktop workbench | Electron app (`packages/desktop`) | [Desktop application](desktop.md) | [Desktop map](../agents/maps/desktop.md) |
 
 ## CLI command reference
 

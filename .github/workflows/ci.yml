@@ -74,6 +74,32 @@ jobs:
         run: git diff --exit-code src/generated.ts src/protocol.ts
         working-directory: packages/client
 
+  desktop-and-city-map:
+    name: City map & Desktop app - typecheck, build, tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v6.0.2
+
+      - uses: actions/setup-node@v7.0.0
+        with:
+          node-version: 26
+
+      - name: packages/client - install and build
+        run: |
+          npm --prefix packages/client ci --omit=optional
+          npm --prefix packages/client run build
+
+      - name: packages/city-map - install and test
+        run: |
+          npm --prefix packages/city-map install
+          npm --prefix packages/city-map test
+
+      - name: packages/desktop - install, typecheck, build, and test
+        run: |
+          npm --prefix packages/desktop install
+          npm --prefix packages/desktop test
+
   windows-runtime:
     name: Windows - release CLI, Git runtime, Node client, packaged daemon
     runs-on: windows-2022

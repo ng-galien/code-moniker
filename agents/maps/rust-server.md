@@ -13,7 +13,7 @@ detail you only need when acting on a specific surface.
 - `crates/daemon`: workspace daemon — handlers, incremental refresh, registry (`$TMPDIR/code-moniker-daemons/*.json`).
 - `crates/daemon-client`: client for CLI/extension-side daemon access.
 - `crates/cli`: `code-moniker` binary — check rendering, formatting and MCP (`src/mcp/`).
-- Schema flow: `crates/query` → `docs/schema/daemon.schema.json` → `vscode-extension/src/daemon/generated.ts` (`npm run generate:daemon-types`).
+- Schema flow: `crates/query` → `docs/schema/daemon.schema.json` → `packages/client/src/generated.ts` (`npm --prefix packages/client run generate`).
 
 ## Build Latency
 
@@ -91,7 +91,7 @@ different by contract: it launches a persistent daemon without a supervisor.
   `$TMPDIR/code-moniker-daemons/<workspace-hash>.log` without inheriting a
   short-lived client pipe; the owned Node launcher inherits it. Claim loss is
   an abnormal exit with the read, replacement, or heartbeat cause.
-- Probe over WebSocket JSON-RPC with the extension's exact wire shape — see the daemon-probing recipe in `agents/maps/vscode-extension.md`.
+- Probe over WebSocket JSON-RPC using `@code-moniker/client` or see `agents/maps/desktop.md`.
 - Treat handshake signals separately: `protocol_version` guards the wire shape,
   capabilities guard verb availability, and the package version string is only
   informational. Protocol versions must match exactly. Recycle an older daemon

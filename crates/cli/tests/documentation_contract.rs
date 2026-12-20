@@ -14,7 +14,7 @@ fn markdown_files(root: &Path) -> Vec<PathBuf> {
 	collect_markdown(&root.join("docs"), &mut files);
 	for readme in [
 		root.join("packages/client/README.md"),
-		root.join("vscode-extension/README.md"),
+		root.join("packages/desktop/README.md"),
 	] {
 		if readme.is_file() {
 			files.push(readme);

@@ -26,7 +26,7 @@ is a router, not a private copy of product documentation.
 | Workspace daemon | `daemon list`, `daemon status` | `docs/daemon.md` | Generated daemon schema | Typed query protocol and daemon runtime |
 | Language vocabulary | `langs`, `shapes` | `rules learn languages` and language recipes | `docs/cli/langs.md` | Registered extractors, kinds and shapes |
 | TypeScript client | Package exports and generated types | `packages/client/README.md` | Generated TypeScript types and daemon schema | `@code-moniker/client` source plus generated protocol |
-| VS Code extension | Activity bar and command palette | `docs/vscode-extension.md` | Extension settings and package manifest | Extension implementation and packaged CLI |
+| Desktop application | `packages/desktop` Electron app | `docs/desktop.md` | Package scripts and environment flags | Desktop implementation and `@code-moniker/client` |
 
 ## Ownership rules
 

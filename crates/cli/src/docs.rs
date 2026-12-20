@@ -37,6 +37,7 @@ const DOCUMENTS: &[Document] = documents![
 	"cli/query.md",
 	"cli/stats.md",
 	"daemon.md",
+	"desktop.md",
 	"design/agent-output-boundary.md",
 	"design/documentation-system.md",
 	"design/git-runtime-dependency.md",
@@ -46,7 +47,6 @@ const DOCUMENTS: &[Document] = documents![
 	"release.md",
 	"schema/daemon.schema.json",
 	"source-groups.md",
-	"vscode-extension.md",
 ];
 
 #[derive(Serialize)]

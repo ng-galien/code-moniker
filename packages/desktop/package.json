@@ -1,0 +1,42 @@
+{
+	"name": "@code-moniker/desktop",
+	"version": "0.1.0",
+	"private": true,
+	"description": "Application de bureau Electron pour Code Moniker : flotte des index, carte urbaine 3D/plan, règles, presets, graphe 2D, impact Git et scénarios.",
+	"license": "MIT",
+	"type": "module",
+	"main": "./dist/main/index.cjs",
+	"scripts": {
+		"build": "node esbuild.mjs",
+		"watch": "node esbuild.mjs --watch",
+		"typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.renderer.json --noEmit",
+		"test:unit": "node --test test/*.test.mjs",
+		"test": "npm run typecheck && npm run build && npm run test:unit",
+		"start": "electron .",
+		"smoke": "node test/smoke-electron.mjs"
+	},
+	"dependencies": {
+		"@code-moniker/city-map": "file:../city-map",
+		"@code-moniker/client": "file:../client",
+		"@shikijs/core": "^4.3.1",
+		"@shikijs/engine-javascript": "^4.3.1",
+		"@shikijs/langs": "^4.3.1",
+		"@shikijs/themes": "^4.3.1",
+		"@xyflow/react": "^12.11.2",
+		"react": "^19.2.7",
+		"react-dom": "^19.2.7",
+		"three": "^0.180.0",
+		"toml-eslint-parser": "^1.0.3",
+		"ws": "^8.18.0"
+	},
+	"devDependencies": {
+		"@types/node": "^24.0.0",
+		"@types/react": "^19.2.17",
+		"@types/react-dom": "^19.2.3",
+		"@types/three": "^0.180.0",
+		"@types/ws": "^8.5.10",
+		"electron": "^43.8.12",
+		"esbuild": "^0.28.1",
+		"typescript": "^5.9.3"
+	}
+}

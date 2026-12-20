@@ -9,7 +9,9 @@
 - `crates/query`: public queries, DTOs and schemas.
 - `crates/daemon` and `crates/daemon-client`: daemon runtime and client.
 - `crates/cli`: CLI and MCP surfaces.
-- `vscode-extension/`: VS Code extension and webviews.
+- `packages/client`: TypeScript/Node daemon client and generated schema types.
+- `packages/city-map`: 3D/plan software city layout and embeddable viewport.
+- `packages/desktop`: Electron desktop workbench replacing the retired VS Code extension.
 - `docs/`: human documentation.
 - `agents/`: reusable agent maps and skills.
 - `samples/`, `bug/` and `proptest-regressions/`: executable examples and regressions.
@@ -73,7 +75,7 @@
 
 Use focused package or test filters during iteration. See
 `agents/maps/rust-server.md` for build latency, daemon debugging and MCP
-runtime procedures, and `agents/maps/vscode-extension.md` for extension work.
+runtime procedures, and `agents/maps/desktop.md` for desktop workbench work.
 
 ## Agent integration
 
@@ -103,7 +105,7 @@ runtime procedures, and `agents/maps/vscode-extension.md` for extension work.
 - CI is defined in `.github/workflows/ci.yml`.
 - Release configuration lives in `dist-workspace.toml` and `docs/release.md`.
   `.github/workflows/v-release.yml` is generated; do not edit it directly.
-- The VS Code extension is published separately from CLI/crate releases.
+- The desktop workbench (`packages/desktop`) is built separately from CLI/crate releases.
 
 ## Safety
 
