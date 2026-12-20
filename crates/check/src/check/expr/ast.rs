@@ -18,6 +18,10 @@ pub(in crate::check) enum Lhs {
 	Visibility,
 	Srcset,
 	Text,
+	Operator,
+	Field,
+	Ancestors,
+	Children,
 	Moniker,
 	Depth,
 	ParentMoniker,
@@ -60,6 +64,10 @@ impl Lhs {
 			Self::Visibility => "visibility",
 			Self::Srcset => "srcset",
 			Self::Text => "text",
+			Self::Operator => "operator",
+			Self::Field => "field",
+			Self::Ancestors => "ancestors",
+			Self::Children => "children",
 			Self::Moniker => "uri",
 			Self::Depth => "depth",
 			Self::ParentMoniker => "parent",
@@ -102,6 +110,10 @@ impl Lhs {
 			"visibility" => Self::Visibility,
 			"srcset" => Self::Srcset,
 			"text" => Self::Text,
+			"operator" => Self::Operator,
+			"field" => Self::Field,
+			"ancestors" => Self::Ancestors,
+			"children" => Self::Children,
 			"uri" | "moniker" | "self" => Self::Moniker,
 			"depth" => Self::Depth,
 			"parent" | "self.parent" => Self::ParentMoniker,
@@ -181,6 +193,10 @@ impl Lhs {
 			| Self::Visibility
 			| Self::Srcset
 			| Self::Text
+			| Self::Operator
+			| Self::Field
+			| Self::Ancestors
+			| Self::Children
 			| Self::Confidence
 			| Self::ParentName
 			| Self::ParentKind
@@ -683,7 +699,11 @@ impl Lhs {
 		matches!(
 			self,
 			Self::Kind
-				| Self::Text | Self::StartByte
+				| Self::Text | Self::Operator
+				| Self::Field
+				| Self::Ancestors
+				| Self::Children
+				| Self::StartByte
 				| Self::EndByte
 				| Self::StartLine
 				| Self::EndLine

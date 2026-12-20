@@ -6,7 +6,7 @@ use crate::core::code_graph::DefAttrs;
 use crate::core::moniker::Moniker;
 use crate::lang::callable::{callable_segment_slots, extend_segment};
 use crate::lang::sdk::Namespace;
-use crate::lang::tree_util::{node_position, node_slice};
+use crate::lang::tree_util::node_slice;
 
 use super::super::kinds;
 use super::canonicalize::callable_param_slots;
@@ -198,12 +198,149 @@ fn visit_top_level<'src, F: FnMut(Node<'src>)>(root: Node<'src>, mut f: F) {
 	}
 }
 
-pub(super) fn collect_export_ranges(root: Node<'_>) -> Vec<(u32, u32)> {
+pub(super) fn variable_decl_keyword(decl: Node<'_>) -> Option<&'static [u8]> {
+	let parent = decl.parent()?;
+	let mut cursor = parent.walk();
+	for child in parent.children(&mut cursor) {
+		match child.kind() {
+			"const" => return Some(b"const"),
+			"let" => return Some(b"let"),
+			"var" => return Some(b"var"),
+			_ => {}
+		}
+	}
+	None
+}
+
+pub(super) fn callable_signature(
+	callable_node: Node<'_>,
+	decl_keyword: Option<&'static [u8]>,
+	decl_type: Option<Node<'_>>,
+	source: &[u8],
+) -> Vec<u8> {
+	let mut prefix: Vec<&'static [u8]> = Vec::new();
+	if let Some(kw) = decl_keyword {
+		prefix.push(kw);
+	}
+	let mut has_star = matches!(
+		callable_node.kind(),
+		"generator_function_declaration" | "generator_function"
+	);
+	let mut has_async = false;
+	let mut accessor: Option<&'static [u8]> = None;
+	let mut cursor = callable_node.walk();
+	for child in callable_node.children(&mut cursor) {
+		match child.kind() {
+			"async" => has_async = true,
+			"get" => accessor = Some(b"get"),
+			"set" => accessor = Some(b"set"),
+			"*" => has_star = true,
+			_ => {}
+		}
+	}
+	if has_async {
+		prefix.push(b"async");
+	}
+	if let Some(acc) = accessor {
+		prefix.push(acc);
+	}
+	if has_star {
+		prefix.push(b"*");
+	}
+	let slots = callable_param_slots(callable_node, source);
+	let params = callable_segment_slots(b"", &slots);
+	let mut out = Vec::with_capacity(params.len() + 32);
+	for (idx, token) in prefix.iter().enumerate() {
+		if idx > 0 {
+			out.push(b' ');
+		}
+		out.extend_from_slice(token);
+	}
+	if !prefix.is_empty() {
+		out.push(b' ');
+	}
+	out.extend_from_slice(&params);
+	if let Some(ty) = callable_node
+		.child_by_field_name("return_type")
+		.or(decl_type)
+		.map(|node| normalize_ts_type_bytes(node_slice(node, source)))
+		.filter(|ty| !ty.is_empty())
+	{
+		out.extend_from_slice(b": ");
+		out.extend_from_slice(&ty);
+	}
+	out
+}
+
+pub(super) fn binding_signature(
+	decl_keyword: Option<&'static [u8]>,
+	type_annot: Option<Node<'_>>,
+	source: &[u8],
+) -> Vec<u8> {
 	let mut out = Vec::new();
-	let mut cursor = root.walk();
-	for child in root.children(&mut cursor) {
-		if child.kind() == "export_statement" {
-			out.push(node_position(child));
+	if let Some(kw) = decl_keyword {
+		out.extend_from_slice(kw);
+	}
+	if let Some(ty) = type_annot
+		.map(|node| normalize_ts_type_bytes(node_slice(node, source)))
+		.filter(|ty| !ty.is_empty())
+	{
+		out.extend_from_slice(b": ");
+		out.extend_from_slice(&ty);
+	}
+	out
+}
+
+pub(super) fn field_signature(node: Node<'_>, source: &[u8]) -> Vec<u8> {
+	let mut is_readonly = false;
+	let mut cursor = node.walk();
+	for child in node.children(&mut cursor) {
+		if child.kind() == "readonly" {
+			is_readonly = true;
+			break;
+		}
+	}
+	let mut out = Vec::new();
+	if is_readonly {
+		out.extend_from_slice(b"readonly");
+	}
+	if let Some(ty) = node
+		.child_by_field_name("type")
+		.map(|type_node| normalize_ts_type_bytes(node_slice(type_node, source)))
+		.filter(|ty| !ty.is_empty())
+	{
+		out.extend_from_slice(b": ");
+		out.extend_from_slice(&ty);
+	}
+	out
+}
+
+fn normalize_ts_type_bytes(raw: &[u8]) -> Vec<u8> {
+	let mut i = 0usize;
+	while i < raw.len() && raw[i].is_ascii_whitespace() {
+		i += 1;
+	}
+	if raw.get(i) == Some(&b':') {
+		i += 1;
+		while i < raw.len() && raw[i].is_ascii_whitespace() {
+			i += 1;
+		}
+	}
+	let mut end = raw.len();
+	while end > i && raw[end - 1].is_ascii_whitespace() {
+		end -= 1;
+	}
+	let mut out = Vec::with_capacity(end - i);
+	let mut prev_ws = false;
+	for &b in &raw[i..end] {
+		if b.is_ascii_whitespace() {
+			prev_ws = true;
+		} else {
+			if prev_ws {
+				out.push(b' ');
+				prev_ws = false;
+			}
+			out.push(b);
 		}
 	}
 	out

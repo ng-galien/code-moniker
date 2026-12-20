@@ -3771,3 +3771,293 @@ id = "fk-index-prefix"
 expr = "kind = 'member_of' AND source.kind = 'constraint' AND source.signature = 'foreign key' => count(constraint_column) > 0 AND any(target.in_refs, source.kind = 'index' AND source.signature = 'btree' AND count(index_predicate) = 0 AND current.constraint_column.signature prefix index_key.signature)"
 message = "Foreign key {source.name} needs a non-partial B-tree index with its complete ordered column prefix."
 "#;
+
+#[test]
+fn ast_operator_projection_matches_exact_operators_and_keywords() {
+	let source = r#"
+let mutable = 1;
+const fixed = 2;
+var legacy = 3;
+const eqLoose = /==/.test("a") && mutable == fixed;
+const eqStrict = mutable === fixed;
+const neLoose = mutable != fixed;
+const del = { a: 1 };
+delete del.a;
+const plus = +fixed;
+mutable += 1;
+mutable++;
+import type { Foo } from "./foo";
+import { type Bar } from "./bar";
+export type { Foo };
+export { type Bar };
+export type Alias = number;
+declare const ext: number;
+class Box {
+	readonly id = 1;
+	public set value(v: number) {}
+	get value(): number { return this.id; }
+	static async load(): Promise<number> { return 1; }
+}
+"#;
+	let anchor = MonikerBuilder::new().project(b".").build();
+	let graph = ts::extract("ops.ts", source, &anchor, false, &ts::Presets::default());
+	let cfg = cfg_from(
+		r#"
+[[ts.module.where]]
+id = "no-loose-eq"
+expr = "none(ast, kind = 'binary_expression' AND (operator = '==' OR operator = '!='))"
+
+[[ts.module.where]]
+id = "no-let"
+expr = "none(ast, kind = 'lexical_declaration' AND operator = 'let')"
+
+[[ts.module.where]]
+id = "no-var"
+expr = "none(ast, kind = 'variable_declaration' AND operator = 'var')"
+
+[[ts.module.where]]
+id = "no-delete"
+expr = "none(ast, kind = 'unary_expression' AND operator = 'delete')"
+
+[[ts.module.where]]
+id = "no-unary-plus"
+expr = "none(ast, kind = 'unary_expression' AND operator = '+')"
+
+[[ts.module.where]]
+id = "no-aug-assign"
+expr = "none(ast, kind = 'augmented_assignment_expression' AND operator = '+=')"
+
+[[ts.module.where]]
+id = "no-update-pp"
+expr = "none(ast, kind = 'update_expression' AND operator = '++')"
+
+[[ts.module.where]]
+id = "no-setter"
+expr = "none(ast, kind = 'method_definition' AND operator = 'set')"
+
+[[ts.module.where]]
+id = "has-getter"
+expr = "any(ast, kind = 'method_definition' AND operator = 'get')"
+
+[[ts.module.where]]
+id = "has-static-async"
+expr = "any(ast, kind = 'method_definition' AND operator = 'static async')"
+
+[[ts.module.where]]
+id = "has-readonly-field"
+expr = "any(ast, kind = 'public_field_definition' AND operator = 'readonly')"
+
+[[ts.module.where]]
+id = "has-declare"
+expr = "any(ast, kind = 'ambient_declaration' AND operator = 'declare')"
+
+[[ts.module.where]]
+id = "count-type-imports-exports"
+expr = "count(ast, (kind = 'import_statement' OR kind = 'export_statement' OR kind = 'import_specifier' OR kind = 'export_specifier') AND operator = 'type') = 4"
+
+[[ts.module.where]]
+id = "alias-operator-empty"
+expr = "all(ast, kind != 'type_alias_declaration' OR operator = '')"
+"#,
+	);
+	let violations = evaluate(&graph, source, Lang::Ts, &cfg, SCHEME).unwrap();
+	let ids: Vec<&str> = violations.iter().map(|v| v.rule_id.as_str()).collect();
+	for expected in [
+		"ts.module.no-loose-eq",
+		"ts.module.no-let",
+		"ts.module.no-var",
+		"ts.module.no-delete",
+		"ts.module.no-unary-plus",
+		"ts.module.no-aug-assign",
+		"ts.module.no-update-pp",
+		"ts.module.no-setter",
+	] {
+		assert!(ids.contains(&expected), "missing {expected}: {ids:?}");
+	}
+	assert_eq!(violations.len(), 8, "unexpected violations: {violations:?}");
+	let loose = violations
+		.iter()
+		.find(|v| v.rule_id == "ts.module.no-loose-eq")
+		.unwrap();
+	assert!(
+		loose.message.contains("2/"),
+		"expected 2 loose eq matches (== and !=), got {}",
+		loose.message
+	);
+}
+
+#[test]
+fn ast_field_ancestors_and_children_projections_are_exact() {
+	let source = r#"
+export function typedThis(this: { readonly id: number }): number {
+	return this.id;
+}
+export function defaultThis(x: unknown = this): unknown {
+	return x;
+}
+export function withTry(): void {
+	try {
+		Object.assign(/* comment */ {}, defaultThis());
+	} catch {}
+}
+declare module "ext" {
+	export function ambient(): void;
+}
+"#;
+	let anchor = MonikerBuilder::new().project(b".").build();
+	let graph = ts::extract("struct.ts", source, &anchor, false, &ts::Presets::default());
+	let cfg = cfg_from(
+		r#"
+[[ts.module.where]]
+id = "no-this-value"
+expr = "none(ast, kind = 'this' AND NOT (parent.kind = 'required_parameter' AND field = 'pattern'))"
+
+[[ts.module.where]]
+id = "has-this-param-pattern"
+expr = "any(ast, kind = 'this' AND parent.kind = 'required_parameter' AND field = 'pattern')"
+
+[[ts.function.where]]
+id = "no-try-in-fn"
+expr = "none(ast, kind = 'try_statement' AND ancestors = '/program/export_statement/function_declaration/statement_block')"
+
+[[ts.module.where]]
+id = "no-non-ambient-fn-decl"
+expr = "count(ast, kind = 'function_declaration' AND ancestors !~ '/ambient_declaration(/|$)') = 3"
+
+[[ts.module.where]]
+id = "assign-arg-children-skip-comments"
+expr = "any(ast, kind = 'arguments' AND children = 'object,call_expression')"
+
+[[ts.function.where]]
+id = "all-fns-have-return-type"
+expr = "all(ast, kind != 'function_declaration' OR children =~ '(^|,)return_type:type_annotation(,|$)')"
+"#,
+	);
+	let violations = evaluate(&graph, source, Lang::Ts, &cfg, SCHEME).unwrap();
+	let ids: Vec<&str> = violations.iter().map(|v| v.rule_id.as_str()).collect();
+	assert!(ids.contains(&"ts.module.no-this-value"), "{violations:?}");
+	assert!(ids.contains(&"ts.function.no-try-in-fn"), "{violations:?}");
+	assert_eq!(violations.len(), 2, "unexpected violations: {violations:?}");
+}
+
+#[test]
+fn ast_bucket_filtering_preserves_total_witness_and_all_semantics() {
+	let source = r#"
+const a = 1;
+const b = 2;
+function branchy(x: number): number {
+	if (x > 1) return 1;
+	return x > 2 ? 2 : 3;
+}
+"#;
+	let anchor = MonikerBuilder::new().project(b".").build();
+	let graph = ts::extract(
+		"buckets.ts",
+		source,
+		&anchor,
+		false,
+		&ts::Presets::default(),
+	);
+	let cfg = cfg_from(
+		r#"
+[[ts.module.where]]
+id = "no-if-or-ternary"
+expr = "count(ast, (kind = 'if_statement' OR kind = 'ternary_expression') AND text =~ '2') <= 0"
+
+[[ts.module.where]]
+id = "empty-kind-intersection"
+expr = "count(ast, kind = 'if_statement' AND kind = 'while_statement') = 0"
+
+[[ts.module.where]]
+id = "all-does-not-skip-other-kinds"
+expr = "all(ast, kind = 'identifier')"
+
+[[ts.module.where]]
+id = "none-preserves-full-total"
+expr = "none(ast, kind = 'if_statement')"
+"#,
+	);
+	let violations = evaluate(&graph, source, Lang::Ts, &cfg, SCHEME).unwrap();
+	let none_v = violations
+		.iter()
+		.find(|v| v.rule_id == "ts.module.none-preserves-full-total")
+		.unwrap();
+	let total: usize = none_v
+		.message
+		.split("none = 1/")
+		.nth(1)
+		.unwrap()
+		.split(',')
+		.next()
+		.unwrap()
+		.parse()
+		.unwrap();
+	assert!(
+		total > 10,
+		"expected full AST descendant total, got {total}"
+	);
+	let count_v = violations
+		.iter()
+		.find(|v| v.rule_id == "ts.module.no-if-or-ternary")
+		.unwrap();
+	assert_eq!(
+		count_v.lines,
+		(6, 6),
+		"witness should point at ternary line: {count_v:?}"
+	);
+	assert!(
+		violations
+			.iter()
+			.any(|v| v.rule_id == "ts.module.all-does-not-skip-other-kinds"),
+		"all(...) must not shortcut non-matching kinds: {violations:?}"
+	);
+	assert_eq!(violations.len(), 3, "{violations:?}");
+}
+
+#[test]
+fn single_pass_evaluate_and_report_matches_separate_passes() {
+	let source = r#"
+export function alpha(): number {
+	return 1;
+}
+export function beta(): number {
+	if (true) { return 2; }
+	return 3;
+}
+"#;
+	let anchor = MonikerBuilder::new().project(b".").build();
+	let graph = ts::extract("parity.ts", source, &anchor, false, &ts::Presets::default());
+	let cfg = cfg_from(
+		r#"
+[[ts.function.where]]
+id = "no-if-on-beta"
+expr = "name = 'beta' => none(ast, kind = 'if_statement')"
+
+[[shape.callable.where]]
+id = "has-return-name"
+expr = "name != 'missing'"
+
+[[ts.refs.where]]
+id = "no-calls"
+expr = "kind = 'calls' => target.name != 'nope'"
+"#,
+	);
+	let compiled = compile_rules(&cfg, Lang::Ts, SCHEME).unwrap();
+	let doc = Lang::Ts.parse("parity.ts", source);
+	let (single_viols, single_reports) = evaluate_and_report_compiled(CompiledEvaluationInput {
+		graph: &graph,
+		source,
+		lang: Lang::Ts,
+		scheme: SCHEME,
+		compiled: &compiled,
+		requirements: None,
+		parsed_document: Some(&doc),
+		include_report: true,
+	});
+	let separate_viols = evaluate_compiled(&graph, source, Lang::Ts, SCHEME, &compiled);
+	let separate_reports = rule_report_compiled(&graph, source, Lang::Ts, SCHEME, &compiled);
+	assert_eq!(single_viols.len(), separate_viols.len());
+	assert_eq!(single_viols[0].rule_id, separate_viols[0].rule_id);
+	assert_eq!(single_viols[0].lines, separate_viols[0].lines);
+	assert_eq!(single_reports, separate_reports);
+}

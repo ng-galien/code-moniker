@@ -55,7 +55,7 @@ input_file: crates/core/tests/fixtures/extractors/ts/jsx.tsx
         272,
         285
       ],
-      "signature": "",
+      "signature": ": string",
       "visibility": "public"
     },
     {
@@ -68,7 +68,7 @@ input_file: crates/core/tests/fixtures/extractors/ts/jsx.tsx
         288,
         304
       ],
-      "signature": "",
+      "signature": ": number",
       "visibility": "public"
     },
     {
@@ -94,7 +94,7 @@ input_file: crates/core/tests/fixtures/extractors/ts/jsx.tsx
         345,
         669
       ],
-      "signature": "",
+      "signature": "(CounterProps)",
       "visibility": "public"
     },
     {
@@ -146,7 +146,7 @@ input_file: crates/core/tests/fixtures/extractors/ts/jsx.tsx
         712,
         960
       ],
-      "signature": "",
+      "signature": "({labels:string[]})",
       "visibility": "public"
     },
     {

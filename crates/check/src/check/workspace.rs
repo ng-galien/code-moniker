@@ -3,6 +3,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use code_moniker_core::lang::Lang;
+use rayon::prelude::*;
 use rustc_hash::FxHashMap;
 
 use crate::check;
@@ -113,27 +114,48 @@ fn collect_diagnostics(
 		.map(|(id, moniker)| (identity.moniker_uri(moniker), id))
 		.collect::<std::collections::BTreeMap<_, _>>();
 	let mut compiled: FxHashMap<Lang, check::CompiledRules> = FxHashMap::default();
-	let mut diagnostics = Vec::new();
-	for file in material
+	let included_files = material
 		.files
 		.iter()
 		.filter(|file| !excludes.matches_path(&file.path))
-	{
-		let rules = match compiled.entry(file.lang) {
-			Entry::Occupied(entry) => entry.into_mut(),
-			Entry::Vacant(entry) => entry.insert(
+		.collect::<Vec<_>>();
+	for file in &included_files {
+		if let Entry::Vacant(entry) = compiled.entry(file.lang) {
+			entry.insert(
 				check::compile_rules(&cfg, file.lang, &options.scheme)
 					.map_err(|err| anyhow::anyhow!(err.to_string()))?,
-			),
-		};
-		let raw =
-			check::evaluate_compiled(&file.graph, &file.source, file.lang, &options.scheme, rules);
-		let violations = check::apply_suppressions(&file.graph, &file.source, raw);
-		diagnostics.extend(
+			);
+		}
+	}
+	let scheme = &options.scheme;
+	let per_file_diagnostics = included_files
+		.par_iter()
+		.map(|file| {
+			let rules = &compiled[&file.lang];
+			let parsed_document = rules
+				.uses_ast()
+				.then(|| file.lang.parse(&file.path.to_string_lossy(), &file.source));
+			let (raw, _) =
+				check::eval::evaluate_and_report_compiled(check::eval::CompiledEvaluationInput {
+					graph: &file.graph,
+					source: &file.source,
+					lang: file.lang,
+					scheme,
+					compiled: rules,
+					requirements: None,
+					parsed_document: parsed_document.as_ref(),
+					include_report: false,
+				});
+			let violations = check::apply_suppressions(&file.graph, &file.source, raw);
 			violations
 				.into_iter()
-				.map(|violation| diagnostic_from_violation(violation, None, &symbol_by_identity)),
-		);
+				.map(|violation| diagnostic_from_violation(violation, None, &symbol_by_identity))
+				.collect::<Vec<_>>()
+		})
+		.collect::<Vec<_>>();
+	let mut diagnostics = Vec::new();
+	for file_diagnostics in per_file_diagnostics {
+		diagnostics.extend(file_diagnostics);
 	}
 	let workspace_rules =
 		crate::check::workspace_eval::compile_workspace_rules(&cfg, &options.scheme)?;

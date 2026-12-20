@@ -29,7 +29,7 @@ input_file: crates/core/tests/fixtures/extractors/ts/closures.ts
         32,
         225
       ],
-      "signature": "",
+      "signature": "()",
       "visibility": "public"
     },
     {
@@ -46,7 +46,7 @@ input_file: crates/core/tests/fixtures/extractors/ts/closures.ts
       "visibility": ""
     },
     {
-      "binding": "export",
+      "binding": "local",
       "kind": "type",
       "moniker": "code+moniker://app/lang:ts/module:closures/function:makeStringer()/type:Local",
       "origin": "extracted",
@@ -56,7 +56,7 @@ input_file: crates/core/tests/fixtures/extractors/ts/closures.ts
         114
       ],
       "signature": "",
-      "visibility": "public"
+      "visibility": "module"
     },
     {
       "binding": "none",
@@ -72,7 +72,7 @@ input_file: crates/core/tests/fixtures/extractors/ts/closures.ts
       "visibility": ""
     },
     {
-      "binding": "export",
+      "binding": "local",
       "kind": "function",
       "moniker": "code+moniker://app/lang:ts/module:closures/function:makeStringer()/function:inner(x:Local)",
       "origin": "extracted",
@@ -81,8 +81,8 @@ input_file: crates/core/tests/fixtures/extractors/ts/closures.ts
         160,
         208
       ],
-      "signature": "",
-      "visibility": "public"
+      "signature": "(x:Local): Local",
+      "visibility": "module"
     },
     {
       "binding": "none",
@@ -107,7 +107,7 @@ input_file: crates/core/tests/fixtures/extractors/ts/closures.ts
         257,
         460
       ],
-      "signature": "",
+      "signature": "()",
       "visibility": "public"
     },
     {
@@ -124,7 +124,7 @@ input_file: crates/core/tests/fixtures/extractors/ts/closures.ts
       "visibility": ""
     },
     {
-      "binding": "export",
+      "binding": "local",
       "kind": "interface",
       "moniker": "code+moniker://app/lang:ts/module:closures/function:makeShaper()/interface:Shape",
       "origin": "extracted",
@@ -134,7 +134,7 @@ input_file: crates/core/tests/fixtures/extractors/ts/closures.ts
         355
       ],
       "signature": "",
-      "visibility": "public"
+      "visibility": "module"
     },
     {
       "binding": "export",
@@ -146,7 +146,7 @@ input_file: crates/core/tests/fixtures/extractors/ts/closures.ts
         342,
         351
       ],
-      "signature": "",
+      "signature": ": number",
       "visibility": "public"
     },
     {
@@ -163,7 +163,7 @@ input_file: crates/core/tests/fixtures/extractors/ts/closures.ts
       "visibility": ""
     },
     {
-      "binding": "export",
+      "binding": "local",
       "kind": "function",
       "moniker": "code+moniker://app/lang:ts/module:closures/function:makeShaper()/function:client(s:Shape)",
       "origin": "extracted",
@@ -172,8 +172,8 @@ input_file: crates/core/tests/fixtures/extractors/ts/closures.ts
         393,
         442
       ],
-      "signature": "",
-      "visibility": "public"
+      "signature": "(s:Shape): Shape",
+      "visibility": "module"
     },
     {
       "binding": "none",
@@ -198,7 +198,7 @@ input_file: crates/core/tests/fixtures/extractors/ts/closures.ts
         490,
         668
       ],
-      "signature": "",
+      "signature": "()",
       "visibility": "public"
     },
     {
@@ -215,7 +215,7 @@ input_file: crates/core/tests/fixtures/extractors/ts/closures.ts
       "visibility": ""
     },
     {
-      "binding": "export",
+      "binding": "local",
       "kind": "enum",
       "moniker": "code+moniker://app/lang:ts/module:closures/function:makeMode()/enum:Mode",
       "origin": "extracted",
@@ -225,7 +225,7 @@ input_file: crates/core/tests/fixtures/extractors/ts/closures.ts
         572
       ],
       "signature": "",
-      "visibility": "public"
+      "visibility": "module"
     },
     {
       "binding": "local",
@@ -267,7 +267,7 @@ input_file: crates/core/tests/fixtures/extractors/ts/closures.ts
       "visibility": ""
     },
     {
-      "binding": "export",
+      "binding": "local",
       "kind": "function",
       "moniker": "code+moniker://app/lang:ts/module:closures/function:makeMode()/function:pick(m:Mode)",
       "origin": "extracted",
@@ -276,8 +276,8 @@ input_file: crates/core/tests/fixtures/extractors/ts/closures.ts
         607,
         652
       ],
-      "signature": "",
-      "visibility": "public"
+      "signature": "(m:Mode): Mode",
+      "visibility": "module"
     },
     {
       "binding": "none",
@@ -302,7 +302,7 @@ input_file: crates/core/tests/fixtures/extractors/ts/closures.ts
         701,
         934
       ],
-      "signature": "",
+      "signature": "()",
       "visibility": "public"
     },
     {
@@ -319,7 +319,7 @@ input_file: crates/core/tests/fixtures/extractors/ts/closures.ts
       "visibility": ""
     },
     {
-      "binding": "export",
+      "binding": "local",
       "kind": "class",
       "moniker": "code+moniker://app/lang:ts/module:closures/function:makeBuilder()/class:Local",
       "origin": "extracted",
@@ -329,7 +329,7 @@ input_file: crates/core/tests/fixtures/extractors/ts/closures.ts
         792
       ],
       "signature": "",
-      "visibility": "public"
+      "visibility": "module"
     },
     {
       "binding": "export",
@@ -358,7 +358,7 @@ input_file: crates/core/tests/fixtures/extractors/ts/closures.ts
       "visibility": ""
     },
     {
-      "binding": "export",
+      "binding": "local",
       "kind": "function",
       "moniker": "code+moniker://app/lang:ts/module:closures/function:makeBuilder()/function:build()",
       "origin": "extracted",
@@ -367,8 +367,8 @@ input_file: crates/core/tests/fixtures/extractors/ts/closures.ts
         823,
         917
       ],
-      "signature": "",
-      "visibility": "public"
+      "signature": "(): Local",
+      "visibility": "module"
     },
     {
       "binding": "none",

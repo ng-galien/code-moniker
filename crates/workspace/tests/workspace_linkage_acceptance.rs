@@ -1832,7 +1832,7 @@ fn ts_namespace_import_calls_resolve_to_module_functions() {
 		&snapshot,
 		"module:index/function:first",
 		"pickFirst",
-		"module:bag/function:pickFirst",
+		"module:bag/namespace:bag/function:pickFirst",
 	);
 }
 

@@ -1,0 +1,166 @@
+# functional:type-soundness — Zero type-system escape hatches, closed declarations
+
+[aliases]
+fp_ts_no_explicit_any = "none(ast, kind = 'predefined_type' AND text = 'any')"
+fp_ts_no_as_any = "none(ast, kind = 'as_expression' AND text =~ '\\bas\\s+any$')"
+fp_ts_no_double_assertion = "none(ast, kind = 'as_expression' AND text !~ '\\bas\\s+const$' AND text =~ '\\bas\\s+unknown(?:(?:\\s|/\\*[^*]*\\*+(?:[^/*][^*]*\\*+)*/)*\\)(?:\\s|/\\*[^*]*\\*+(?:[^/*][^*]*\\*+)*/)*|(?:\\s|/\\*[^*]*\\*+(?:[^/*][^*]*\\*+)*/)+)as\\b')"
+fp_ts_no_type_assertion = "none(ast, kind = 'as_expression' AND text !~ '\\bas\\s+const$')"
+fp_ts_no_non_null_assertion = "none(ast, kind = 'non_null_expression')"
+fp_ts_no_ts_ignore_or_nocheck = "none(ast, kind = 'comment' AND text =~ '(?m)^\\s*(?://+|/\\*+|\\*)\\s*@ts-(ignore|nocheck)\\b')"
+fp_ts_no_ts_expect_error = "none(ast, kind = 'comment' AND text =~ '(?m)^\\s*(?://+|/\\*+|\\*)\\s*@ts-expect-error\\b')"
+fp_ts_no_empty_object_type = "none(ast, kind = 'object_type' AND text =~ '^\\{\\s*\\}$')"
+fp_ts_no_global_eval_member = "none(ast, kind = 'call_expression' AND text =~ '^(?:globalThis|window|self)\\s*(?:\\?\\.|\\.)\\s*eval\\s*\\(')"
+fp_ts_no_enum = "none(ast, kind = 'enum_declaration')"
+fp_ts_no_namespace = "none(ast, kind = 'internal_module')"
+fp_ts_no_global_or_module_augmentation = "none(ast, kind = 'ambient_declaration' AND text =~ '^declare\\s+(global|module)\\b')"
+
+[[lang.where]]
+langs     = ["ts", "tsx"]
+kind      = "module"
+id        = "no-explicit-any"
+severity  = "error"
+expr      = "$fp_ts_no_explicit_any"
+message   = "Avoid `any`; use `unknown` and narrow with a type guard or schema decoder."
+rationale = "`any` disables type checking transitively across every expression it touches."
+
+[[lang.where]]
+langs     = ["ts", "tsx"]
+kind      = "module"
+id        = "no-as-any"
+severity  = "error"
+expr      = "$fp_ts_no_as_any"
+message   = "Avoid `as any`; validate untrusted values into the target type instead of bypassing the checker."
+rationale = "`as any` erases static guarantees and hides runtime mismatches from callers."
+
+[[lang.where]]
+langs     = ["ts", "tsx"]
+kind      = "module"
+id        = "no-double-type-assertion"
+severity  = "error"
+expr      = "$fp_ts_no_double_assertion"
+message   = "Avoid `as unknown as T` double assertions; prove the conversion with a type guard or decoder."
+rationale = "Chaining `as unknown as T` forces an unchecked cast between unrelated types."
+
+[[lang.where]]
+langs     = ["ts", "tsx"]
+kind      = "module"
+id        = "no-type-assertion"
+severity  = "error"
+expr      = "$fp_ts_no_type_assertion"
+message   = "Avoid `as T` type assertions; keep `as const` or `satisfies`, or narrow through a type predicate."
+rationale = "Non-`const` assertions override inferred types without runtime verification."
+
+[[ts.module.where]]
+id        = "no-angle-bracket-type-assertion"
+severity  = "error"
+expr      = "none(ast, kind = 'type_assertion')"
+message   = "Avoid `<T>expr` angle-bracket type assertions; use `satisfies`, `as const`, or a type guard."
+rationale = "Angle-bracket casts bypass type checking just like `as T` and are unavailable in TSX."
+
+[[lang.where]]
+langs     = ["ts", "tsx"]
+kind      = "module"
+id        = "no-non-null-assertion"
+severity  = "error"
+expr      = "$fp_ts_no_non_null_assertion"
+message   = "Avoid the `!` non-null assertion; handle `undefined` explicitly or narrow with a guard."
+rationale = "Postfix `!` silences nullability checks and causes crashes when a value is absent at runtime."
+
+[[lang.where]]
+langs     = ["ts", "tsx"]
+kind      = "module"
+id        = "no-ts-ignore-or-nocheck"
+severity  = "error"
+expr      = "$fp_ts_no_ts_ignore_or_nocheck"
+message   = "Remove `@ts-ignore` / `@ts-nocheck`; fix the underlying type error instead of disabling the checker."
+rationale = "File- or line-level suppression hides regressions permanently, including after refactors."
+
+[[lang.where]]
+langs     = ["ts", "tsx"]
+kind      = "module"
+id        = "no-ts-expect-error"
+severity  = "warn"
+expr      = "$fp_ts_no_ts_expect_error"
+message   = "Avoid `@ts-expect-error` in production code; reserve it for negative type tests or fix the type contract."
+rationale = "Even self-expiring suppressions bypass static soundness on the annotated line."
+
+[[lang.where]]
+langs     = ["ts", "tsx"]
+refs      = true
+id        = "no-weak-types"
+severity  = "error"
+expr      = "kind = 'uses_type' => NOT target ~ '**/sdk:ts/path:runtime/class:/^(Function|Object)$/'"
+message   = "Avoid weak type `{target.name}`; use an explicit function signature or a typed `readonly` record."
+rationale = "`Function` accepts any untyped callable and `Object` accepts almost any non-nullish value."
+
+[[lang.where]]
+langs     = ["ts", "tsx"]
+kind      = "module"
+id        = "no-empty-object-type"
+severity  = "warn"
+expr      = "$fp_ts_no_empty_object_type"
+message   = "Avoid the `{}` type; use `Record<string, never>` for an empty object or `unknown` for any value."
+rationale = "In TypeScript, `{}` means any non-nullish value (including numbers and strings), not an empty object."
+
+[[lang.where]]
+langs     = ["ts", "tsx"]
+refs      = true
+id        = "no-dynamic-code-eval"
+severity  = "error"
+expr      = "NOT ((kind = 'calls' AND target ~ '**/sdk:ts/path:runtime/function:/^(eval|Function)$/') OR (kind = 'instantiates' AND target ~ '**/sdk:ts/path:runtime/class:Function'))"
+message   = "Avoid dynamic code evaluation (`{target.name}`); use static functions or a safe data-driven interpreter."
+rationale = "`eval()`, `Function()`, and `new Function()` escape static typing, totality, and strict CSP."
+
+[[lang.where]]
+langs     = ["ts", "tsx"]
+kind      = "module"
+id        = "no-global-eval-member"
+severity  = "error"
+expr      = "$fp_ts_no_global_eval_member"
+message   = "Avoid dynamic code evaluation via `globalThis.eval` / `window.eval` / `self.eval`."
+rationale = "Qualified `eval` calls bypass static typing and strict CSP while evading bare identifier resolution."
+
+[[lang.where]]
+langs     = ["ts", "tsx"]
+kind      = "module"
+id        = "no-enum"
+severity  = "error"
+expr      = "$fp_ts_no_enum"
+message   = "Replace TypeScript `enum` with a union of literals or an `as const` object."
+rationale = "Enums emit runtime code incompatible with `erasableSyntaxOnly` and have nominal/numeric soundness quirks."
+
+[[lang.where]]
+langs     = ["ts", "tsx"]
+kind      = "namespace"
+id        = "no-namespace"
+severity  = "error"
+expr      = "depth < 0"
+message   = "Replace TypeScript `namespace` `{name}` with standard ES modules."
+rationale = "Namespaces are non-erasable syntax that encourage declaration merging and defeat tree-shaking. Reports every extracted `namespace` definition rather than one witness per file."
+
+[[lang.where]]
+langs     = ["ts", "tsx"]
+kind      = "module"
+id        = "no-namespace-syntax"
+severity  = "error"
+expr      = "$fp_ts_no_namespace"
+message   = "Replace TypeScript `namespace` with standard ES modules."
+rationale = "AST fallback catching any `internal_module` construct (including ambient module blocks)."
+
+[[lang.where]]
+langs     = ["ts", "tsx"]
+kind      = "interface"
+id        = "no-interface-merging"
+severity  = "error"
+expr      = "name !~ '~[1-9][0-9]*$'"
+message   = "Interface `{name}` merges with an earlier declaration in the same scope; use a single closed `type` alias."
+rationale = "Declaration merging silently extends interfaces across statements, making types open and order-dependent."
+
+[[lang.where]]
+langs     = ["ts", "tsx"]
+kind      = "module"
+id        = "no-global-or-module-augmentation"
+severity  = "error"
+expr      = "$fp_ts_no_global_or_module_augmentation"
+message   = "Avoid `declare global` and `declare module` augmentation; use explicit imports and closed local types."
+rationale = "Ambient augmentation silently mutates shared type definitions across the entire program."

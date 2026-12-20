@@ -8,9 +8,9 @@ use serde::Deserialize;
 use code_moniker_core::lang::Lang;
 
 use super::{
-	Config, ConfigError, FragmentInfo, KindRules, LangRules, RefsRules, RuleEntry, RuleSourceKind,
-	WorkspaceGroupRuleEntry, WorkspacePathRuleEntry, WorkspaceRules, config_section,
-	seed_rule_sources_with_local_aliases,
+	Config, ConfigError, FragmentInfo, KindRules, LangRules, MultiLangRules, RefsRules, RuleEntry,
+	RuleSourceKind, WorkspaceCycleRuleEntry, WorkspaceGroupRuleEntry, WorkspacePathRuleEntry,
+	WorkspaceRules, config_section, seed_rule_sources_with_local_aliases,
 };
 
 const FRAGMENT_FILE_NAME: &str = "code-moniker.fragment.toml";
@@ -40,6 +40,8 @@ struct RawFragmentConfig {
 	workspace: WorkspaceRules,
 	#[serde(default)]
 	shape: HashMap<String, KindRules>,
+	#[serde(default)]
+	lang: MultiLangRules,
 	#[serde(default)]
 	default: LangRules,
 	#[serde(default)]
@@ -97,6 +99,7 @@ impl RawFragmentConfig {
 			refs: self.refs,
 			workspace: self.workspace,
 			shape: self.shape,
+			lang: self.lang,
 			default: self.default,
 			ts: self.ts,
 			tsx: self.tsx,
@@ -245,6 +248,7 @@ fn parse_fragment(path: &Path) -> Result<FragmentFile, ConfigError> {
 	validate_fragment_id(path, &fragment)?;
 	let mut config = raw.into_config();
 	super::ensure_source_groups_owned_by_project_root(&config, &path.display().to_string(), false)?;
+	super::expand_multi_lang_rules(&mut config, &path.display().to_string())?;
 	let local_aliases = namespace_aliases(&mut config, path, &fragment)?;
 	let rules = count_rules(&config);
 	ensure_no_require_doc(&config, path, &fragment)?;
@@ -399,6 +403,7 @@ fn rewrite_rule_alias_refs(cfg: &mut Config, local_aliases: &HashSet<String>, na
 	rewrite_rules(&mut cfg.workspace.symbol.rules, local_aliases, namespace);
 	rewrite_group_rules(&mut cfg.workspace.group.rules, local_aliases, namespace);
 	rewrite_path_rules(&mut cfg.workspace.path, local_aliases, namespace);
+	rewrite_cycle_rules(&mut cfg.workspace.cycle, local_aliases, namespace);
 	for rules in cfg.shape.values_mut() {
 		rewrite_rules(&mut rules.rules, local_aliases, namespace);
 	}
@@ -416,6 +421,21 @@ fn rewrite_path_rules(
 	for rule in rules {
 		rule.from = rewrite_local_alias_refs(&rule.from, local_aliases, namespace);
 		rule.to = rewrite_local_alias_refs(&rule.to, local_aliases, namespace);
+		if let Some(via) = rule.via.as_mut() {
+			*via = rewrite_local_alias_refs(via, local_aliases, namespace);
+		}
+	}
+}
+
+fn rewrite_cycle_rules(
+	rules: &mut [WorkspaceCycleRuleEntry],
+	local_aliases: &HashSet<String>,
+	namespace: &str,
+) {
+	for rule in rules {
+		if let Some(members) = rule.members.as_mut() {
+			*members = rewrite_local_alias_refs(members, local_aliases, namespace);
+		}
 	}
 }
 
@@ -512,6 +532,7 @@ fn namespace_rule_ids(cfg: &mut Config, path: &Path, fragment: &str) -> Result<(
 		fragment,
 	)?;
 	namespace_path_rules(&mut cfg.workspace.path, "workspace.path", path, fragment)?;
+	namespace_cycle_rules(&mut cfg.workspace.cycle, "workspace.cycle", path, fragment)?;
 	for (shape, rules) in &mut cfg.shape {
 		namespace_rules(&mut rules.rules, &format!("shape.{shape}"), path, fragment)?;
 	}
@@ -529,6 +550,26 @@ fn namespace_rule_ids(cfg: &mut Config, path: &Path, fragment: &str) -> Result<(
 
 fn namespace_path_rules(
 	rules: &mut [WorkspacePathRuleEntry],
+	at: &str,
+	path: &Path,
+	fragment: &str,
+) -> Result<(), ConfigError> {
+	for rule in rules {
+		let Some(local_id) = rule.id.as_deref() else {
+			return Err(ConfigError::FragmentRuleMissingId {
+				path: path.display().to_string(),
+				fragment: fragment.to_string(),
+				at: at.to_string(),
+			});
+		};
+		validate_rule_id(path, fragment, local_id)?;
+		rule.id = Some(format!("{fragment}.{local_id}"));
+	}
+	Ok(())
+}
+
+fn namespace_cycle_rules(
+	rules: &mut [WorkspaceCycleRuleEntry],
 	at: &str,
 	path: &Path,
 	fragment: &str,
@@ -616,7 +657,8 @@ fn count_rules(cfg: &Config) -> usize {
 	let mut count = cfg.refs.rules.len()
 		+ cfg.workspace.symbol.rules.len()
 		+ cfg.workspace.group.rules.len()
-		+ cfg.workspace.path.len();
+		+ cfg.workspace.path.len()
+		+ cfg.workspace.cycle.len();
 	count += cfg
 		.shape
 		.values()
@@ -729,6 +771,7 @@ fn for_each_rule_key(
 	for_each_rule_list("workspace.symbol", &cfg.workspace.symbol.rules, &mut visit)?;
 	for_each_group_rule_list("workspace.group", &cfg.workspace.group.rules, &mut visit)?;
 	for_each_path_rule_list("workspace.path", &cfg.workspace.path, &mut visit)?;
+	for_each_cycle_rule_list("workspace.cycle", &cfg.workspace.cycle, &mut visit)?;
 	for (shape, rules) in &cfg.shape {
 		for_each_rule_list(&format!("shape.{shape}"), &rules.rules, &mut visit)?;
 	}
@@ -746,10 +789,32 @@ fn for_each_path_rule_list(
 ) -> Result<(), ConfigError> {
 	for rule in rules {
 		if let Some(id) = &rule.id {
-			visit(
-				format!("{prefix}.{id}"),
-				&[rule.from.as_str(), rule.to.as_str()],
-			)?;
+			match rule.via.as_deref() {
+				Some(via) => visit(
+					format!("{prefix}.{id}"),
+					&[rule.from.as_str(), rule.to.as_str(), via],
+				)?,
+				None => visit(
+					format!("{prefix}.{id}"),
+					&[rule.from.as_str(), rule.to.as_str()],
+				)?,
+			}
+		}
+	}
+	Ok(())
+}
+
+fn for_each_cycle_rule_list(
+	prefix: &str,
+	rules: &[WorkspaceCycleRuleEntry],
+	visit: &mut impl FnMut(String, &[&str]) -> Result<(), ConfigError>,
+) -> Result<(), ConfigError> {
+	for rule in rules {
+		if let Some(id) = &rule.id {
+			match rule.members.as_deref() {
+				Some(members) => visit(format!("{prefix}.{id}"), &[members])?,
+				None => visit(format!("{prefix}.{id}"), &[])?,
+			}
 		}
 	}
 	Ok(())

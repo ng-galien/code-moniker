@@ -1,0 +1,199 @@
+# functional:immutability — Immutable bindings, zero mutation, and readonly types
+
+[aliases]
+fp_imm_no_var = "none(ast, kind = 'variable_declaration' AND ancestors !~ '/ambient_declaration(/|$)')"
+fp_imm_no_let = "none(ast, kind = 'lexical_declaration' AND operator = 'let' AND ancestors !~ '/ambient_declaration(/|$)')"
+fp_imm_no_assignment = "none(ast, kind = 'assignment_expression')"
+fp_imm_no_augmented_assignment = "none(ast, kind = 'augmented_assignment_expression')"
+fp_imm_no_update_expression = "none(ast, kind = 'update_expression')"
+fp_imm_no_delete_operator = "none(ast, kind = 'unary_expression' AND operator = 'delete')"
+fp_imm_no_array_mutator = "none(ast, kind = 'member_expression' AND parent.kind = 'call_expression' AND text =~ '(\\??\\.)\\s*(push|pop|shift|unshift|splice|sort|reverse|fill|copyWithin)$')"
+fp_imm_no_map_set_mutator = "none(ast, kind = 'member_expression' AND parent.kind = 'call_expression' AND text =~ '(\\??\\.)\\s*(set|add|delete|clear)$')"
+fp_imm_no_object_define_or_proto = "none(ast, kind = 'member_expression' AND parent.kind = 'call_expression' AND text =~ '^(Object\\.(defineProperty|defineProperties|setPrototypeOf)|Reflect\\.(set|deleteProperty|defineProperty|setPrototypeOf))$')"
+fp_imm_no_object_assign_mutation = "none(ast, kind = 'call_expression' AND text =~ '^Object\\.assign\\s*\\(' AND text !~ '^Object\\.assign\\s*\\((?:\\s|/\\*[^*]*\\*+(?:[^/*][^*]*\\*+)*/|//[^\\n]*)*\\{\\s*\\}\\s*[,)]')"
+fp_imm_no_date_mutation = "none(ast, kind = 'member_expression' AND parent.kind = 'call_expression' AND text =~ '(\\??\\.)\\s*set(UTC)?(FullYear|Month|Date|Hours|Minutes|Seconds|Milliseconds|Time)$')"
+fp_imm_no_new_mutable_container = "none(ast, kind = 'new_expression' AND text =~ '^new\\s+(Map|Set|WeakMap|WeakSet|Array)\\b')"
+fp_imm_no_mutable_array_type = "none(ast, (kind = 'array_type' AND parent.kind != 'readonly_type') OR (kind = 'generic_type' AND text =~ '^Array\\s*<'))"
+fp_imm_no_mutable_map_set_type = "none(ast, kind = 'generic_type' AND parent.kind != 'new_expression' AND text =~ '^(Map|Set|WeakMap|WeakSet)\\s*<')"
+fp_imm_no_mutable_record_type = "none(ast, kind = 'generic_type' AND parent.kind != 'type_arguments' AND text =~ '^Record\\s*<')"
+fp_imm_require_readonly_iface_prop = "none(ast, kind = 'property_signature' AND parent.kind = 'interface_body' AND operator !~ '\\breadonly\\b')"
+fp_imm_no_mutable_index_sig = "none(ast, kind = 'index_signature' AND parent.kind = 'interface_body' AND operator !~ '\\breadonly\\b')"
+fp_imm_require_readonly_class_field = "none(ast, kind = 'public_field_definition' AND operator !~ '\\breadonly\\b')"
+
+# ─── Immutable bindings & zero mutation ──────────────────────────────────────
+
+[[lang.where]]
+langs     = ["ts", "tsx"]
+kind      = "module"
+id        = "no-var"
+severity  = "error"
+expr      = "$fp_imm_no_var"
+message   = "Avoid `var` declarations; use immutable `const` bindings."
+rationale = "Function-scoped, hoisted, reassignable `var` bindings violate block scoping and immutability. Ambient declarations (`declare var`) are excluded."
+
+[[lang.where]]
+langs     = ["ts", "tsx"]
+kind      = "module"
+id        = "no-let"
+severity  = "error"
+expr      = "$fp_imm_no_let"
+message   = "Avoid `let` declarations; derive values with immutable `const` bindings, expressions, or `reduce`/`map`."
+rationale = "Reassignable `let` bindings introduce temporal state and hidden data dependencies. Ambient declarations (`declare let`) are excluded."
+
+[[ts.module.where]]
+id        = "no-assignment"
+severity  = "error"
+expr      = "$fp_imm_no_assignment"
+message   = "Avoid reassignment and property/index mutation; construct a new value with spread or `const`."
+rationale = "Direct assignment (`x = v`, `obj.k = v`, `arr[i] = v`) mutates bindings or shared references in place, breaking referential transparency."
+
+[[tsx.module.where]]
+id        = "no-assignment"
+severity  = "warn"
+expr      = "$fp_imm_no_assignment"
+message   = "Avoid reassignment and property/index mutation; construct a new value (keep `.current = ...` refs isolated in effect/handler boundaries)."
+rationale = "Direct assignment mutates bindings or shared references in place. Calibrated to `warn` in TSX because React DOM refs occasionally assign `.current` inside imperative callbacks."
+
+[[lang.where]]
+langs     = ["ts", "tsx"]
+kind      = "module"
+id        = "no-augmented-assignment"
+severity  = "error"
+expr      = "$fp_imm_no_augmented_assignment"
+message   = "Avoid compound assignment operators (`+=`, `-=`, `??=`, etc.); compute and return a new `const` value."
+rationale = "Compound assignments mutate bindings or object properties in place."
+
+[[lang.where]]
+langs     = ["ts", "tsx"]
+kind      = "module"
+id        = "no-update-expression"
+severity  = "error"
+expr      = "$fp_imm_no_update_expression"
+message   = "Avoid `++` / `--` update expressions; compute `n + 1` or `n - 1` as a new expression."
+rationale = "Increment and decrement operators mutate their operand in place and couple evaluation order to state."
+
+[[lang.where]]
+langs     = ["ts", "tsx"]
+kind      = "module"
+id        = "no-delete-operator"
+severity  = "error"
+expr      = "$fp_imm_no_delete_operator"
+message   = "Avoid the `delete` operator; omit keys immutably with object destructuring (`const { key: _omitted, ...rest } = obj`)."
+rationale = "The `delete` operator mutates objects in place, degrades hidden-class optimization, and defeats structural immutability."
+
+# ─── Mutating data / collection APIs ─────────────────────────────────────────
+
+[[ts.module.where]]
+id        = "no-array-mutator-method"
+severity  = "error"
+expr      = "$fp_imm_no_array_mutator"
+message   = "Avoid mutating array methods (`.push`, `.pop`, `.shift`, `.unshift`, `.splice`, `.sort`, `.reverse`, `.fill`, `.copyWithin`); use spread, `.slice()`, `.filter()`, `.toSorted()`, `.toReversed()`, or `.toSpliced()`."
+rationale = "In-place array mutators alter shared references. Prefer pure ES2023 copying methods (`.toSorted()`, `.toReversed()`, `.toSpliced()`, `.with()`). Heuristic: may match custom non-array methods sharing these names (e.g. `router.push()`)."
+
+[[tsx.module.where]]
+id        = "no-array-mutator-method"
+severity  = "warn"
+expr      = "$fp_imm_no_array_mutator"
+message   = "Avoid mutating array methods; use spread, `.slice()`, `.filter()`, `.toSorted()`, `.toReversed()`, or `.toSpliced()` (ignore non-array APIs such as `router.push()`)."
+rationale = "In-place array mutators alter shared references. Calibrated to `warn` in TSX because navigation APIs like `router.push()` share method names with `Array.prototype.push`."
+
+[[lang.where]]
+langs     = ["ts", "tsx"]
+kind      = "module"
+id        = "no-map-set-mutator-method"
+severity  = "warn"
+expr      = "$fp_imm_no_map_set_mutator"
+message   = "Possible mutating `Map`/`Set` call (`.set`, `.add`, `.delete`, `.clear`); construct a new collection instead of mutating in place."
+rationale = "Mutating `Map` and `Set` methods violate immutability. Heuristic calibrated to `warn` because `.set`, `.add`, `.delete`, and `.clear` collide with non-collection APIs (e.g. `URLSearchParams`, `Headers`, math/date/3D builders, HTTP clients)."
+
+[[lang.where]]
+langs     = ["ts", "tsx"]
+kind      = "module"
+id        = "no-object-define-or-prototype-mutation"
+severity  = "error"
+expr      = "$fp_imm_no_object_define_or_proto"
+message   = "Avoid `Object.defineProperty`, `Object.defineProperties`, `Object.setPrototypeOf`, and mutating `Reflect.*` calls; return new immutable objects instead."
+rationale = "Metaprogramming property and prototype mutators bypass static typing and mutate object shapes or prototypes in place."
+
+[[lang.where]]
+langs     = ["ts", "tsx"]
+kind      = "module"
+id        = "no-object-assign-mutation"
+severity  = "error"
+expr      = "$fp_imm_no_object_assign_mutation"
+message   = "Avoid mutating `Object.assign(target, ...)`; use object spread (`{ ...target, ...source }`) or clone into a fresh `{}`."
+rationale = "`Object.assign()` mutates its first argument in place unless the target is a fresh object literal `{}`. Comments between `(` and `{}` are tolerated."
+
+[[lang.where]]
+langs     = ["ts", "tsx"]
+kind      = "module"
+id        = "no-date-mutation-method"
+severity  = "warn"
+expr      = "$fp_imm_no_date_mutation"
+message   = "Avoid mutating `Date` setter methods (`.setFullYear`, `.setHours`, `.setTime`, etc.); compute a new timestamp or `Date` value instead."
+rationale = "`Date` instances are mutable in JavaScript; calling setter methods mutates shared timestamps in place. Calibrated to `warn` because low-level date libraries may mutate freshly cloned instances."
+
+[[lang.where]]
+langs     = ["ts", "tsx"]
+kind      = "module"
+id        = "no-new-mutable-container"
+severity  = "warn"
+expr      = "$fp_imm_no_new_mutable_container"
+message   = "Avoid constructing mutable `new Map`/`Set`/`WeakMap`/`WeakSet`/`Array` instances directly; prefer immutable records, array literals (`as const`), or wrap immediately as `ReadonlyMap`/`ReadonlySet`."
+rationale = "Built-in mutable collection constructors expose in-place mutation methods unless immediately constrained to readonly views."
+
+# ─── Immutable types ─────────────────────────────────────────────────────────
+
+[[lang.where]]
+langs     = ["ts", "tsx"]
+kind      = "module"
+id        = "no-mutable-array-type"
+severity  = "error"
+expr      = "$fp_imm_no_mutable_array_type"
+message   = "Replace mutable array type `T[]` / `Array<T>` with `readonly T[]` or `ReadonlyArray<T>`."
+rationale = "Mutable array types permit `.push()`, `.sort()`, `.splice()`, and index assignment in TypeScript. Readonly array types statically forbid those mutations."
+
+[[lang.where]]
+langs     = ["ts", "tsx"]
+kind      = "module"
+id        = "no-mutable-map-set-type"
+severity  = "error"
+expr      = "$fp_imm_no_mutable_map_set_type"
+message   = "Replace mutable `Map<K, V>` / `Set<T>` type annotations with `ReadonlyMap<K, V>` / `ReadonlySet<T>`."
+rationale = "Mutable `Map` and `Set` types expose `.set()`, `.add()`, `.delete()`, and `.clear()`; note that `Readonly<Map<K, V>>` does not remove those methods in TypeScript."
+
+[[lang.where]]
+langs     = ["ts", "tsx"]
+kind      = "module"
+id        = "no-mutable-record-type"
+severity  = "error"
+expr      = "$fp_imm_no_mutable_record_type"
+message   = "Wrap `Record<K, V>` in `Readonly<Record<K, V>>` so keys cannot be reassigned or mutated."
+rationale = "Bare `Record<K, V>` allows property mutation. Guard skips `type_arguments` parents so `Readonly<Record<K, V>>` passes without false positives (nested `Promise<Record<...>>` requires type-aware linting)."
+
+[[lang.where]]
+langs     = ["ts", "tsx"]
+kind      = "module"
+id        = "require-readonly-interface-properties"
+severity  = "error"
+expr      = "$fp_imm_require_readonly_iface_prop"
+message   = "Mark interface properties `readonly` to prevent property mutation."
+rationale = "Interface declarations cannot be wrapped in `Readonly<...>` at declaration site, so omitting `readonly` on a property signature always exposes a mutable property."
+
+[[lang.where]]
+langs     = ["ts", "tsx"]
+kind      = "module"
+id        = "no-mutable-index-signature"
+severity  = "error"
+expr      = "$fp_imm_no_mutable_index_sig"
+message   = "Mark interface index signatures `readonly` (`readonly [key: string]: T`)."
+rationale = "A mutable index signature permits dynamic key assignment and mutation on values typed against the interface."
+
+[[lang.where]]
+langs     = ["ts", "tsx"]
+kind      = "module"
+id        = "require-readonly-class-field"
+severity  = "error"
+expr      = "$fp_imm_require_readonly_class_field"
+message   = "Mark class fields `readonly` when classes are permitted."
+rationale = "Provides defense-in-depth if `no-class` is disabled for a boundary class (such as a custom `Error`)."

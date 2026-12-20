@@ -1,3 +1,4 @@
+mod cycle_rule;
 mod group;
 mod incremental;
 mod linkage;
@@ -54,16 +55,21 @@ pub struct CompiledWorkspaceRules {
 	symbol: Vec<CompiledWorkspaceSymbolRule>,
 	group: Vec<group::CompiledWorkspaceGroupRule>,
 	path: Vec<path_rule::CompiledWorkspacePathRule>,
+	cycle: Vec<cycle_rule::CompiledWorkspaceCycleRule>,
 	min_linkage_coverage: usize,
 }
 
 impl CompiledWorkspaceRules {
 	pub fn is_empty(&self) -> bool {
-		self.symbol.is_empty() && self.group.is_empty() && self.path.is_empty()
+		self.symbol.is_empty()
+			&& self.group.is_empty()
+			&& self.path.is_empty()
+			&& self.cycle.is_empty()
 	}
 
 	pub fn has_linkage_rules(&self) -> bool {
 		!self.path.is_empty()
+			|| !self.cycle.is_empty()
 			|| self
 				.symbol
 				.iter()
@@ -95,6 +101,7 @@ impl CompiledWorkspaceRules {
 			.collect();
 		group::append_group_specs(self, &mut specs);
 		path_rule::append_path_specs(self, &mut specs);
+		cycle_rule::append_cycle_specs(self, &mut specs);
 		specs
 	}
 }
@@ -150,10 +157,12 @@ pub fn compile_workspace_rules(
 	}
 	let group = group::compile_groups(cfg, scheme, &allowed, &aliases)?;
 	let path = path_rule::compile_paths(cfg, scheme, &allowed, &aliases)?;
+	let cycle = cycle_rule::compile_cycles(cfg, scheme, &allowed, &aliases)?;
 	Ok(CompiledWorkspaceRules {
 		symbol,
 		group,
 		path,
+		cycle,
 		min_linkage_coverage: cfg.workspace.min_linkage_coverage.unwrap_or(100),
 	})
 }
@@ -350,6 +359,7 @@ pub(crate) fn evaluate_workspace_rules_linked_in_current(
 	linkage::evaluate_linkage_rules(index, linkage, universe, compiled, report, &mut evaluation);
 	structure::evaluate(index, linkage, universe, compiled, report, &mut evaluation);
 	path_rule::evaluate_path_rules(index, linkage, universe, compiled, report, &mut evaluation);
+	cycle_rule::evaluate_cycle_rules(index, linkage, universe, compiled, report, &mut evaluation);
 	sort_workspace_violations(&mut evaluation.violations);
 	evaluation
 }

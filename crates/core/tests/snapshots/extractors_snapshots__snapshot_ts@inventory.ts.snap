@@ -120,7 +120,7 @@ input_file: crates/core/tests/fixtures/extractors/ts/inventory.ts
         377,
         414
       ],
-      "signature": "",
+      "signature": "(id:string): Promise<Item | null>",
       "visibility": "public"
     },
     {
@@ -133,7 +133,7 @@ input_file: crates/core/tests/fixtures/extractors/ts/inventory.ts
         417,
         447
       ],
-      "signature": "",
+      "signature": "(item:Item): Promise<void>",
       "visibility": "public"
     },
     {
@@ -172,7 +172,7 @@ input_file: crates/core/tests/fixtures/extractors/ts/inventory.ts
         503,
         513
       ],
-      "signature": "",
+      "signature": ": string",
       "visibility": "public"
     },
     {
@@ -185,7 +185,7 @@ input_file: crates/core/tests/fixtures/extractors/ts/inventory.ts
         516,
         528
       ],
-      "signature": "",
+      "signature": ": Stock",
       "visibility": "public"
     },
     {
@@ -198,7 +198,7 @@ input_file: crates/core/tests/fixtures/extractors/ts/inventory.ts
         565,
         629
       ],
-      "signature": "",
+      "signature": "const (prefix:string,n:number): string",
       "visibility": "module"
     },
     {
@@ -224,7 +224,7 @@ input_file: crates/core/tests/fixtures/extractors/ts/inventory.ts
         638,
         668
       ],
-      "signature": "",
+      "signature": "const",
       "visibility": "module"
     },
     {
@@ -263,7 +263,7 @@ input_file: crates/core/tests/fixtures/extractors/ts/inventory.ts
         741,
         786
       ],
-      "signature": "",
+      "signature": "(id:string)",
       "visibility": "public"
     },
     {
@@ -276,7 +276,7 @@ input_file: crates/core/tests/fixtures/extractors/ts/inventory.ts
         789,
         891
       ],
-      "signature": "",
+      "signature": "(): string",
       "visibility": "public"
     },
     {
@@ -328,7 +328,7 @@ input_file: crates/core/tests/fixtures/extractors/ts/inventory.ts
         995,
         1040
       ],
-      "signature": "",
+      "signature": "(): string",
       "visibility": "public"
     },
     {
@@ -367,7 +367,7 @@ input_file: crates/core/tests/fixtures/extractors/ts/inventory.ts
         1120,
         1164
       ],
-      "signature": "",
+      "signature": ": Map<string, Item>",
       "visibility": "private"
     },
     {
@@ -380,7 +380,7 @@ input_file: crates/core/tests/fixtures/extractors/ts/inventory.ts
         1168,
         1253
       ],
-      "signature": "",
+      "signature": "async (id:string): Promise<Item | null>",
       "visibility": "public"
     },
     {
@@ -393,7 +393,7 @@ input_file: crates/core/tests/fixtures/extractors/ts/inventory.ts
         1256,
         1330
       ],
-      "signature": "",
+      "signature": "async (item:Item): Promise<void>",
       "visibility": "public"
     },
     {
@@ -432,7 +432,7 @@ input_file: crates/core/tests/fixtures/extractors/ts/inventory.ts
         1474,
         1522
       ],
-      "signature": "",
+      "signature": "readonly",
       "visibility": "private"
     },
     {
@@ -458,7 +458,7 @@ input_file: crates/core/tests/fixtures/extractors/ts/inventory.ts
         1547,
         1650
       ],
-      "signature": "",
+      "signature": "(repo:ItemRepo,logger:Logger)",
       "visibility": "public"
     },
     {
@@ -484,7 +484,7 @@ input_file: crates/core/tests/fixtures/extractors/ts/inventory.ts
         1680,
         2162
       ],
-      "signature": "",
+      "signature": "async (prefix:string,count:number): Promise<Item[]>",
       "visibility": "public"
     },
     {
@@ -549,7 +549,7 @@ input_file: crates/core/tests/fixtures/extractors/ts/inventory.ts
         2189,
         2323
       ],
-      "signature": "",
+      "signature": "async (id:string): Promise<Item | null>",
       "visibility": "public"
     },
     {
@@ -575,7 +575,7 @@ input_file: crates/core/tests/fixtures/extractors/ts/inventory.ts
         2353,
         2421
       ],
-      "signature": "",
+      "signature": "(): number",
       "visibility": "private"
     }
   ],

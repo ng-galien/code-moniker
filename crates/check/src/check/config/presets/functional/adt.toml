@@ -1,0 +1,42 @@
+# functional:adt — Algebraic Data Types and illegal-state prevention
+
+[aliases]
+fp_adt_is_union_alias = "any(ast, kind = 'union_type' AND parent.kind = 'type_alias_declaration')"
+fp_adt_max_boolean_flags = "count(ast, kind = 'property_signature' AND text =~ ':\\s*boolean\\b') <= 2"
+fp_adt_max_optional_props = "count(ast, kind = 'property_signature' AND text =~ '^(?:readonly\\s+)?(?:\\x22[^\\x22]+\\x22|\\x27[^\\x27]+\\x27|[A-Za-z_$][A-Za-z0-9_$]*)\\s*\\?:') <= 3"
+
+[[lang.where]]
+langs     = ["ts", "tsx"]
+kind      = "type"
+id        = "no-boolean-flag-soup"
+severity  = "warn"
+expr      = "NOT $fp_adt_is_union_alias => $fp_adt_max_boolean_flags"
+message   = "Type `{name}` declares more than 2 boolean fields; consider modeling mutually exclusive states as a discriminated union."
+rationale = "Multiple boolean flags admit contradictory combinations that a tagged union makes unrepresentable."
+
+[[lang.where]]
+langs     = ["ts", "tsx"]
+kind      = "interface"
+id        = "no-boolean-flag-soup"
+severity  = "warn"
+expr      = "$fp_adt_max_boolean_flags"
+message   = "Interface `{name}` declares more than 2 boolean fields; consider modeling mutually exclusive states as a discriminated union."
+rationale = "Multiple boolean flags admit contradictory combinations that a tagged union makes unrepresentable."
+
+[[lang.where]]
+langs     = ["ts", "tsx"]
+kind      = "type"
+id        = "no-optional-soup"
+severity  = "warn"
+expr      = "NOT $fp_adt_is_union_alias => $fp_adt_max_optional_props"
+message   = "Type `{name}` declares more than 3 optional properties; consider a discriminated union for distinct shapes."
+rationale = "Records of mostly optional properties weaken static invariants and invite illegal partial states."
+
+[[lang.where]]
+langs     = ["ts", "tsx"]
+kind      = "interface"
+id        = "no-optional-soup"
+severity  = "warn"
+expr      = "$fp_adt_max_optional_props"
+message   = "Interface `{name}` declares more than 3 optional properties; consider a discriminated union for distinct shapes."
+rationale = "Records of mostly optional properties weaken static invariants and invite illegal partial states."

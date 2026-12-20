@@ -1,0 +1,163 @@
+# functional:tsconfig — Strict TypeScript compiler options in tsconfig*.json
+#
+# Uses graph-only `key` queries (never `ast`) so JSONC comments and trailing
+# commas both evaluate cleanly. Presence rules skip child configs declaring
+# `"extends"` and root solution configs with `"references"` and no
+# `"compilerOptions"`.
+
+[aliases]
+fp_tsc_is_standalone = "name =~ '^tsconfig(\\..+)?\\.json$' AND NOT any(key, name = 'extends') AND NOT (any(key, name = 'references') AND NOT any(key, name = 'compilerOptions'))"
+
+[[json.key.where]]
+id        = "tsconfig-no-false-strict"
+severity  = "error"
+expr      = "uri ~ '**/module:/^tsconfig(\\..+)?\\.json$/key:compilerOptions/key:strict' => text =~ '^\\x22strict\\x22\\s*:\\s*true\\b'"
+message   = "`compilerOptions.strict` must be `true`."
+rationale = "Disabling `strict` turns off TypeScript's core soundness checks."
+
+[[json.module.where]]
+id        = "tsconfig-require-strict"
+severity  = "error"
+expr      = "$fp_tsc_is_standalone => any(key, name = 'compilerOptions' AND any(key, name = 'strict' AND text =~ '^\\x22strict\\x22\\s*:\\s*true\\b'))"
+message   = "Set `compilerOptions.strict` to `true` in standalone `{name}`."
+rationale = "Strict mode is the baseline prerequisite for reliable TypeScript type checking."
+
+[[json.key.where]]
+id        = "tsconfig-no-false-no-unchecked-indexed-access"
+severity  = "error"
+expr      = "uri ~ '**/module:/^tsconfig(\\..+)?\\.json$/key:compilerOptions/key:noUncheckedIndexedAccess' => text =~ '^\\x22noUncheckedIndexedAccess\\x22\\s*:\\s*true\\b'"
+message   = "`compilerOptions.noUncheckedIndexedAccess` must be `true`."
+rationale = "Unchecked index access treats missing array/record elements as present, breaking totality."
+
+[[json.module.where]]
+id        = "tsconfig-require-no-unchecked-indexed-access"
+severity  = "error"
+expr      = "$fp_tsc_is_standalone => any(key, name = 'compilerOptions' AND any(key, name = 'noUncheckedIndexedAccess' AND text =~ '^\\x22noUncheckedIndexedAccess\\x22\\s*:\\s*true\\b'))"
+message   = "Set `compilerOptions.noUncheckedIndexedAccess` to `true` in standalone `{name}`."
+rationale = "Indexed lookups must return `T | undefined` so callers handle out-of-bounds keys explicitly."
+
+[[json.key.where]]
+id        = "tsconfig-no-false-exact-optional-property-types"
+severity  = "error"
+expr      = "uri ~ '**/module:/^tsconfig(\\..+)?\\.json$/key:compilerOptions/key:exactOptionalPropertyTypes' => text =~ '^\\x22exactOptionalPropertyTypes\\x22\\s*:\\s*true\\b'"
+message   = "`compilerOptions.exactOptionalPropertyTypes` must be `true`."
+rationale = "Distinguishes omitted optional keys from keys explicitly set to `undefined`."
+
+[[json.module.where]]
+id        = "tsconfig-require-exact-optional-property-types"
+severity  = "error"
+expr      = "$fp_tsc_is_standalone => any(key, name = 'compilerOptions' AND any(key, name = 'exactOptionalPropertyTypes' AND text =~ '^\\x22exactOptionalPropertyTypes\\x22\\s*:\\s*true\\b'))"
+message   = "Set `compilerOptions.exactOptionalPropertyTypes` to `true` in standalone `{name}`."
+rationale = "Prevents silent confusion between absent properties and explicit `undefined` values."
+
+[[json.key.where]]
+id        = "tsconfig-no-false-no-implicit-returns"
+severity  = "error"
+expr      = "uri ~ '**/module:/^tsconfig(\\..+)?\\.json$/key:compilerOptions/key:noImplicitReturns' => text =~ '^\\x22noImplicitReturns\\x22\\s*:\\s*true\\b'"
+message   = "`compilerOptions.noImplicitReturns` must be `true`."
+rationale = "Every code path of a non-`void` function must explicitly return a value."
+
+[[json.module.where]]
+id        = "tsconfig-require-no-implicit-returns"
+severity  = "error"
+expr      = "$fp_tsc_is_standalone => any(key, name = 'compilerOptions' AND any(key, name = 'noImplicitReturns' AND text =~ '^\\x22noImplicitReturns\\x22\\s*:\\s*true\\b'))"
+message   = "Set `compilerOptions.noImplicitReturns` to `true` in standalone `{name}`."
+rationale = "Ensures functions cannot fall off the end and silently return `undefined`."
+
+[[json.key.where]]
+id        = "tsconfig-no-false-no-fallthrough-cases-in-switch"
+severity  = "error"
+expr      = "uri ~ '**/module:/^tsconfig(\\..+)?\\.json$/key:compilerOptions/key:noFallthroughCasesInSwitch' => text =~ '^\\x22noFallthroughCasesInSwitch\\x22\\s*:\\s*true\\b'"
+message   = "`compilerOptions.noFallthroughCasesInSwitch` must be `true`."
+rationale = "Implicit switch fallthrough causes silent multi-branch execution bugs."
+
+[[json.module.where]]
+id        = "tsconfig-require-no-fallthrough-cases-in-switch"
+severity  = "error"
+expr      = "$fp_tsc_is_standalone => any(key, name = 'compilerOptions' AND any(key, name = 'noFallthroughCasesInSwitch' AND text =~ '^\\x22noFallthroughCasesInSwitch\\x22\\s*:\\s*true\\b'))"
+message   = "Set `compilerOptions.noFallthroughCasesInSwitch` to `true` in standalone `{name}`."
+rationale = "Guarantees every non-empty `case` clause terminates explicitly."
+
+[[json.key.where]]
+id        = "tsconfig-no-false-no-property-access-from-index-signature"
+severity  = "error"
+expr      = "uri ~ '**/module:/^tsconfig(\\..+)?\\.json$/key:compilerOptions/key:noPropertyAccessFromIndexSignature' => text =~ '^\\x22noPropertyAccessFromIndexSignature\\x22\\s*:\\s*true\\b'"
+message   = "`compilerOptions.noPropertyAccessFromIndexSignature` must be `true`."
+rationale = "Distinguishes known typed properties from dynamic index-signature lookups."
+
+[[json.module.where]]
+id        = "tsconfig-require-no-property-access-from-index-signature"
+severity  = "error"
+expr      = "$fp_tsc_is_standalone => any(key, name = 'compilerOptions' AND any(key, name = 'noPropertyAccessFromIndexSignature' AND text =~ '^\\x22noPropertyAccessFromIndexSignature\\x22\\s*:\\s*true\\b'))"
+message   = "Set `compilerOptions.noPropertyAccessFromIndexSignature` to `true` in standalone `{name}`."
+rationale = "Forces bracket notation on dynamic dictionary lookups so they pair visibly with `noUncheckedIndexedAccess`."
+
+[[json.key.where]]
+id        = "tsconfig-no-false-no-implicit-override"
+severity  = "error"
+expr      = "uri ~ '**/module:/^tsconfig(\\..+)?\\.json$/key:compilerOptions/key:noImplicitOverride' => text =~ '^\\x22noImplicitOverride\\x22\\s*:\\s*true\\b'"
+message   = "`compilerOptions.noImplicitOverride` must be `true`."
+rationale = "Requires explicit `override` annotations when classes are still present at boundaries."
+
+[[json.module.where]]
+id        = "tsconfig-require-no-implicit-override"
+severity  = "error"
+expr      = "$fp_tsc_is_standalone => any(key, name = 'compilerOptions' AND any(key, name = 'noImplicitOverride' AND text =~ '^\\x22noImplicitOverride\\x22\\s*:\\s*true\\b'))"
+message   = "Set `compilerOptions.noImplicitOverride` to `true` in standalone `{name}`."
+rationale = "Prevents accidental method shadowing when superclass definitions evolve."
+
+[[json.key.where]]
+id        = "tsconfig-no-false-use-unknown-in-catch-variables"
+severity  = "error"
+expr      = "uri ~ '**/module:/^tsconfig(\\..+)?\\.json$/key:compilerOptions/key:useUnknownInCatchVariables' => text =~ '^\\x22useUnknownInCatchVariables\\x22\\s*:\\s*true\\b'"
+message   = "`compilerOptions.useUnknownInCatchVariables` must be `true`."
+rationale = "Caught exceptions must be typed as `unknown`, never `any`, before lifting into `Result<T, E>`."
+
+[[json.module.where]]
+id        = "tsconfig-require-use-unknown-in-catch-variables"
+severity  = "warn"
+expr      = "$fp_tsc_is_standalone => any(key, name = 'compilerOptions' AND any(key, name = 'useUnknownInCatchVariables' AND text =~ '^\\x22useUnknownInCatchVariables\\x22\\s*:\\s*true\\b'))"
+message   = "Explicitly set `compilerOptions.useUnknownInCatchVariables` to `true` in standalone `{name}`."
+rationale = "Already enabled by `strict: true` in TypeScript 4.4+, and explicit declaration documents the boundary contract."
+
+[[json.key.where]]
+id        = "tsconfig-no-false-erasable-syntax-only"
+severity  = "error"
+expr      = "uri ~ '**/module:/^tsconfig(\\..+)?\\.json$/key:compilerOptions/key:erasableSyntaxOnly' => text =~ '^\\x22erasableSyntaxOnly\\x22\\s*:\\s*true\\b'"
+message   = "`compilerOptions.erasableSyntaxOnly` must be `true`."
+rationale = "Disallows non-erasable `enum`, `namespace`, and parameter-property syntax."
+
+[[json.module.where]]
+id        = "tsconfig-require-erasable-syntax-only"
+severity  = "warn"
+expr      = "$fp_tsc_is_standalone => any(key, name = 'compilerOptions' AND any(key, name = 'erasableSyntaxOnly' AND text =~ '^\\x22erasableSyntaxOnly\\x22\\s*:\\s*true\\b'))"
+message   = "Set `compilerOptions.erasableSyntaxOnly` to `true` in standalone `{name}` (TypeScript 5.8+)."
+rationale = "Enforces zero-runtime-emit TypeScript syntax aligned with native type stripping; kept as a warning for pre-5.8 toolchains."
+
+[[json.key.where]]
+id        = "tsconfig-no-false-verbatim-module-syntax"
+severity  = "error"
+expr      = "uri ~ '**/module:/^tsconfig(\\..+)?\\.json$/key:compilerOptions/key:verbatimModuleSyntax' => text =~ '^\\x22verbatimModuleSyntax\\x22\\s*:\\s*true\\b'"
+message   = "`compilerOptions.verbatimModuleSyntax` must be `true`."
+rationale = "Requires `import type` for type-only imports so module graphs remain unambiguous."
+
+[[json.module.where]]
+id        = "tsconfig-require-verbatim-module-syntax"
+severity  = "error"
+expr      = "$fp_tsc_is_standalone => any(key, name = 'compilerOptions' AND any(key, name = 'verbatimModuleSyntax' AND text =~ '^\\x22verbatimModuleSyntax\\x22\\s*:\\s*true\\b'))"
+message   = "Set `compilerOptions.verbatimModuleSyntax` to `true` in standalone `{name}`."
+rationale = "Eliminates implicit import elision and keeps runtime vs type dependencies explicit."
+
+[[json.key.where]]
+id        = "tsconfig-no-false-isolated-modules"
+severity  = "error"
+expr      = "uri ~ '**/module:/^tsconfig(\\..+)?\\.json$/key:compilerOptions/key:isolatedModules' => text =~ '^\\x22isolatedModules\\x22\\s*:\\s*true\\b'"
+message   = "`compilerOptions.isolatedModules` must be `true`."
+rationale = "Guarantees each file can be transpiled safely without whole-program type information."
+
+[[json.module.where]]
+id        = "tsconfig-require-isolated-modules"
+severity  = "error"
+expr      = "$fp_tsc_is_standalone => any(key, name = 'compilerOptions' AND any(key, name = 'isolatedModules' AND text =~ '^\\x22isolatedModules\\x22\\s*:\\s*true\\b'))"
+message   = "Set `compilerOptions.isolatedModules` to `true` in standalone `{name}`."
+rationale = "Prevents cross-file re-export and `const enum` hazards incompatible with single-file tooling."

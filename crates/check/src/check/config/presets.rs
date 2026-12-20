@@ -2,7 +2,10 @@ use std::collections::{HashMap, HashSet};
 
 use serde::{Deserialize, Serialize};
 
-use super::{Config, ConfigError, RuleSourceKind, seed_rule_sources, validate};
+use super::{
+	Config, ConfigError, RuleSourceKind, expand_local_aliases, expand_multi_lang_rules,
+	seed_rule_sources, validate,
+};
 
 /// One composable feature switch belonging to an optional built-in preset.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
@@ -136,12 +139,100 @@ const MODERN_WEB_FEATURES: &[PresetFeature] = &[
 	},
 ];
 
-pub const BUILTIN_PRESETS: &[BuiltinPreset] = &[BuiltinPreset {
-	name: "modern-web",
-	summary: "Modern Web Guidance guardrails with composable feature switches across HTML, CSS, JSON/PWA, JS/TS/JSX/TSX, HTTP servers, and legacy packages.",
-	languages: &["html", "css", "json", "ts", "tsx", "js", "jsx"],
-	features: MODERN_WEB_FEATURES,
-}];
+const FUNCTIONAL_FEATURES: &[PresetFeature] = &[
+	PresetFeature {
+		name: "immutability",
+		summary: "Immutable const bindings, no reassignment/compound/update/delete mutation, no mutating array/Object/Map/Set/Date APIs, and readonly collection/interface types.",
+		default_enabled: true,
+		languages: &["ts", "tsx"],
+		toml: include_str!("presets/functional/immutability.toml"),
+	},
+	PresetFeature {
+		name: "expressions",
+		summary: "Expression-oriented control flow: bans for, for..in, for..of, while, do..while, break, continue, labels, comma operator, and .forEach().",
+		default_enabled: true,
+		languages: &["ts", "tsx"],
+		toml: include_str!("presets/functional/expressions.toml"),
+	},
+	PresetFeature {
+		name: "no-oop",
+		summary: "Pure data and functions: bans classes, abstract classes, class heritage (extends/implements), value-level this, super, set accessors, and prototype access.",
+		default_enabled: true,
+		languages: &["ts", "tsx"],
+		toml: include_str!("presets/functional/no-oop.toml"),
+	},
+	PresetFeature {
+		name: "purity",
+		summary: "Referential transparency: bans module-level mutable state, ambient clocks, RNG/UUID calls, process/env globals, globalThis/window, Web Storage, console, fetch, and timers.",
+		default_enabled: true,
+		languages: &["ts", "tsx"],
+		toml: include_str!("presets/functional/purity.toml"),
+	},
+	PresetFeature {
+		name: "type-soundness",
+		summary: "Zero escape hatches and closed declarations: bans any, as assertions (allows as const), non-null !, @ts-ignore/@ts-nocheck, weak types, eval, enum, namespace, interface merging, and augmentation.",
+		default_enabled: true,
+		languages: &["ts", "tsx"],
+		toml: include_str!("presets/functional/type-soundness.toml"),
+	},
+	PresetFeature {
+		name: "totality",
+		summary: "Errors as values and total semantics: bans throw, try in pure code, empty catch, throwing stdlib calls, Promise.reject, null, loose ==/!=, parseInt without radix, unary +, and !!.",
+		default_enabled: true,
+		languages: &["ts", "tsx"],
+		toml: include_str!("presets/functional/totality.toml"),
+	},
+	PresetFeature {
+		name: "adt",
+		summary: "Algebraic data type hygiene: warns on boolean-flag soup and optional-property soup in non-union types and interfaces.",
+		default_enabled: true,
+		languages: &["ts", "tsx"],
+		toml: include_str!("presets/functional/adt.toml"),
+	},
+	PresetFeature {
+		name: "functions",
+		summary: "Total function discipline: explicit return types (via extracted signature), no void/Promise<void> in pure code, parameter/line/branch budgets, no nested ternaries, arguments, or mutable default params.",
+		default_enabled: true,
+		languages: &["ts", "tsx"],
+		toml: include_str!("presets/functional/functions.toml"),
+	},
+	PresetFeature {
+		name: "tsconfig",
+		summary: "Strict tsconfig*.json compiler flags (strict, noUncheckedIndexedAccess, exactOptionalPropertyTypes, noImplicitReturns, noFallthroughCasesInSwitch, verbatimModuleSyntax, isolatedModules, erasableSyntaxOnly, and more).",
+		default_enabled: true,
+		languages: &["json"],
+		toml: include_str!("presets/functional/tsconfig.toml"),
+	},
+	PresetFeature {
+		name: "fcis",
+		summary: "Functional Core / Imperative Shell boundaries, Node/DB/network package bans in core, barrel hygiene, full-DAG Tarjan SCC module cycle detection, transitive workspace.path guards, and module size budgets.",
+		default_enabled: true,
+		languages: &["ts", "tsx"],
+		toml: include_str!("presets/functional/fcis.toml"),
+	},
+	PresetFeature {
+		name: "ultra-strict",
+		summary: "Opt-in maximalist FP rules: no new expressions, readonly tuples, explicit readonly on inline object type literals, no interface declarations, and no switch statements.",
+		default_enabled: false,
+		languages: &["ts", "tsx"],
+		toml: include_str!("presets/functional/ultra-strict.toml"),
+	},
+];
+
+pub const BUILTIN_PRESETS: &[BuiltinPreset] = &[
+	BuiltinPreset {
+		name: "modern-web",
+		summary: "Modern Web Guidance guardrails with composable feature switches across HTML, CSS, JSON/PWA, JS/TS/JSX/TSX, HTTP servers, and legacy packages.",
+		languages: &["html", "css", "json", "ts", "tsx", "js", "jsx"],
+		features: MODERN_WEB_FEATURES,
+	},
+	BuiltinPreset {
+		name: "functional",
+		summary: "Strict functional programming guardrails for TypeScript, TSX, and tsconfig*.json covering immutability, expressions, no-OOP, purity, type soundness, totality, ADTs, function discipline, FCIS boundaries, and cycle detection.",
+		languages: &["ts", "tsx", "json"],
+		features: FUNCTIONAL_FEATURES,
+	},
+];
 
 pub fn builtin_presets() -> &'static [BuiltinPreset] {
 	BUILTIN_PRESETS
@@ -336,7 +427,9 @@ pub(crate) fn load_preset_feature(active: ActivePresetFeature) -> Result<Config,
 			error,
 		}
 	})?;
+	expand_multi_lang_rules(&mut cfg, &source_label)?;
 	validate(&cfg, &source_label)?;
+	expand_local_aliases(&mut cfg, &source_label)?;
 	seed_rule_sources(
 		&mut cfg,
 		RuleSourceKind::EmbeddedPreset,
@@ -628,5 +721,259 @@ mod tests {
 				"expected {expected} in {tsx_hits:?}"
 			);
 		}
+	}
+
+	#[test]
+	fn functional_preset_compiles_with_defaults_and_modern_web_without_collisions() {
+		let defaults = resolve_preset_specs(&["functional".to_string()]).unwrap();
+		assert!(defaults.iter().any(|f| f.feature.name == "immutability"));
+		assert!(defaults.iter().any(|f| f.feature.name == "fcis"));
+		assert!(!defaults.iter().any(|f| f.feature.name == "ultra-strict"));
+
+		let all = resolve_preset_specs(&["functional:all".to_string()]).unwrap();
+		assert_eq!(
+			all.len(),
+			builtin_preset("functional").unwrap().features.len()
+		);
+
+		let functional_only = RuleSetRequest::new(None, "code+moniker://")
+			.with_default_rules(DefaultRulesSelection::Disabled)
+			.with_presets(vec!["functional:all".to_string()]);
+		let functional_corpus =
+			compiled_rule_corpus(&functional_only, [Lang::Ts, Lang::Tsx, Lang::Json]).unwrap();
+		let mut seen_ids = std::collections::HashSet::new();
+		for entry in &functional_corpus {
+			assert!(
+				seen_ids.insert((entry.rule.lang.as_str(), entry.effective_id.as_str())),
+				"duplicate rule row in functional:all: {:?} {}",
+				entry.rule.lang,
+				entry.effective_id
+			);
+		}
+		assert!(
+			functional_corpus
+				.iter()
+				.any(|entry| entry.rule.rule_id == "workspace.cycle.fcis-no-module-cycles"),
+			"expected workspace.cycle.fcis-no-module-cycles in compiled corpus"
+		);
+
+		let baseline = RuleSetRequest::new(None, "code+moniker://")
+			.with_default_rules(DefaultRulesSelection::Enabled)
+			.with_presets(vec!["modern-web:all".to_string()]);
+		let baseline_corpus = compiled_rule_corpus(&baseline, Lang::ALL.iter().copied()).unwrap();
+		let baseline_ids: std::collections::HashSet<_> = baseline_corpus
+			.iter()
+			.map(|entry| entry.effective_id.as_str())
+			.collect();
+		let functional_ids: std::collections::HashSet<_> = functional_corpus
+			.iter()
+			.map(|entry| entry.effective_id.as_str())
+			.collect();
+		let collisions: Vec<_> = baseline_ids
+			.intersection(&functional_ids)
+			.copied()
+			.collect();
+		assert!(
+			collisions.is_empty(),
+			"rule id collisions with default + modern-web:all: {collisions:?}"
+		);
+
+		let combined = RuleSetRequest::new(None, "code+moniker://")
+			.with_default_rules(DefaultRulesSelection::Enabled)
+			.with_presets(vec![
+				"modern-web:all".to_string(),
+				"functional:all".to_string(),
+			]);
+		let combined_corpus = compiled_rule_corpus(&combined, Lang::ALL.iter().copied()).unwrap();
+		assert!(combined_corpus.len() > baseline_corpus.len());
+		let mut combined_ids = std::collections::HashSet::new();
+		for entry in &combined_corpus {
+			assert!(
+				combined_ids.insert((entry.rule.lang.as_str(), entry.effective_id.as_str())),
+				"duplicate rule row when merging default + modern-web:all + functional:all: {:?} {}",
+				entry.rule.lang,
+				entry.effective_id
+			);
+		}
+	}
+
+	#[test]
+	fn functional_preset_enforces_structural_rules_and_keeps_clean_fp_green() {
+		let clean_ts = concat!(
+			"declare var ambientGlobal: number;\n",
+			"declare let ambientFlag: boolean;\n",
+			"export interface User {\n",
+			"  readonly id: string;\n",
+			"  readonly tags: readonly string[];\n",
+			"  readonly meta: Readonly<Record<string, string>>;\n",
+			"  readonly scores: ReadonlyMap<string, number>;\n",
+			"  readonly pair: readonly [string, number];\n",
+			"  readonly [key: string]: unknown;\n",
+			"}\n",
+			"export const NOTES = [\"never write x as unknown as string\"] as const;\n",
+			"export const withDefault = (this: void, n: number): number => n + 1;\n",
+			"export const typedArrow: (x: number) => number = (x) => x + 1;\n",
+			"export const clone = (a: User, b: Partial<User>): User => Object.assign(/* copy */ {}, a, b);\n",
+			"export const strictRegex = (a: string, b: number): boolean => /==/.test(a) && a === String(b);\n",
+			"export const checkTemplate = (a: string, b: number): boolean => `${a}` === String(b);\n",
+			"export const pureUtc = (): number => Date.UTC(2026, 0, 1);\n",
+			"export const sorted = (xs: readonly number[]): readonly number[] => xs.toSorted();\n",
+		);
+		let clean_hits = check_with_preset("functional", clean_ts, "src/domain/user.ts", Lang::Ts);
+		assert!(
+			clean_hits.is_empty(),
+			"expected 0 default-enabled violations on clean FP TS, got {clean_hits:?}"
+		);
+
+		let clean_tsx = concat!(
+			"export interface CardProps {\n",
+			"  readonly title: string;\n",
+			"  readonly items: readonly string[];\n",
+			"}\n",
+			"export const Card = ({ title, items }: CardProps): unknown => (\n",
+			"  <section><h1>{title}</h1><ul>{items.map((t) => <li key={t}>{t}</li>)}</ul></section>\n",
+			");\n",
+		);
+		let clean_tsx_hits =
+			check_with_preset("functional", clean_tsx, "src/ui/Card.tsx", Lang::Tsx);
+		assert!(
+			clean_tsx_hits.is_empty(),
+			"expected 0 default-enabled violations on clean FP TSX, got {clean_tsx_hits:?}"
+		);
+
+		let arrow_probe = concat!(
+			"let typedLetArrow = (x: number): number => x + 1;\n",
+			"const typedConstArrow: (x: number) => number = (x) => x + 1;\n",
+			"const untypedArrow = (x: number) => x + 1;\n",
+			"export const arr = [typedLetArrow, typedConstArrow, untypedArrow];\n",
+		);
+		let arrow_request = RuleSetRequest::new(None, "code+moniker://")
+			.with_default_rules(DefaultRulesSelection::Disabled)
+			.with_presets(vec!["functional:functions".to_string()]);
+		let arrow_report = arrow_request
+			.check_source(
+				arrow_probe,
+				Path::new("src/domain/arrows.ts"),
+				Lang::Ts,
+				false,
+			)
+			.unwrap();
+		let ret_hits: Vec<String> = arrow_report
+			.violations
+			.into_iter()
+			.filter(|v| v.rule_id == "ts.function.explicit-return-type")
+			.map(|v| v.moniker)
+			.collect();
+		assert_eq!(
+			ret_hits.len(),
+			1,
+			"expected only untypedArrow to fail: {ret_hits:?}"
+		);
+		assert!(
+			ret_hits[0].contains("untypedArrow"),
+			"unexpected target for explicit-return-type: {ret_hits:?}"
+		);
+
+		let bad_ts = concat!(
+			"var a = 1;\n",
+			"let b = 2;\n",
+			"delete ({} as { k?: number }).k;\n",
+			"export const eq = (x: unknown, y: unknown): boolean => `${x}` == String(y);\n",
+			"export const plus = (s: string): number => +s;\n",
+			"export const dbl = (x: unknown): unknown => x as unknown as string;\n",
+			"export const ev = (s: string): unknown => globalThis?.eval(s);\n",
+			"export const defThis = function (x = this): unknown { return x; };\n",
+			"export interface Merged { readonly a: number; }\n",
+			"export interface Merged { readonly b: string; }\n",
+			"export namespace Ns { export const v = 1; }\n",
+			"export class Box {\n",
+			"  public set\n",
+			"  value(v: number) { return v; }\n",
+			"}\n",
+			"export function badVoid(): void {}\n",
+		);
+		let bad_hits = check_with_preset("functional:all", bad_ts, "src/domain/bad.ts", Lang::Ts);
+		for expected in [
+			"ts.module.no-var",
+			"ts.module.no-let",
+			"ts.module.no-delete-operator",
+			"ts.module.no-loose-equality",
+			"ts.module.no-unary-plus-coercion",
+			"ts.module.no-double-type-assertion",
+			"ts.module.no-global-eval-member",
+			"ts.module.no-this",
+			"ts.interface.no-interface-merging",
+			"ts.namespace.no-namespace",
+			"ts.module.no-namespace-syntax",
+			"ts.module.no-class",
+			"ts.module.no-interface",
+			"ts.module.no-void-return-in-pure",
+		] {
+			assert!(
+				bad_hits.iter().any(|id| id == expected),
+				"expected {expected} in {bad_hits:?}"
+			);
+		}
+		// Document multiline class setter grammar quirk separately if tree-sitter still misparses it.
+		let single_line_setter_hits = check_with_preset(
+			"functional:no-oop",
+			"export class Box { public set value(v: number) { void v; } }\n",
+			"src/domain/setter.ts",
+			Lang::Ts,
+		);
+		assert!(
+			single_line_setter_hits
+				.iter()
+				.any(|id| id == "ts.module.no-setter-accessor"),
+			"expected no-setter-accessor on single-line setter in {single_line_setter_hits:?}"
+		);
+
+		let good_tsconfig = concat!(
+			"{\n",
+			"  // JSONC comment and trailing comma\n",
+			"  \"compilerOptions\": {\n",
+			"    \"strict\": true,\n",
+			"    \"noUncheckedIndexedAccess\": true,\n",
+			"    \"exactOptionalPropertyTypes\": true,\n",
+			"    \"noImplicitReturns\": true,\n",
+			"    \"noFallthroughCasesInSwitch\": true,\n",
+			"    \"noPropertyAccessFromIndexSignature\": true,\n",
+			"    \"noImplicitOverride\": true,\n",
+			"    \"useUnknownInCatchVariables\": true,\n",
+			"    \"erasableSyntaxOnly\": true,\n",
+			"    \"verbatimModuleSyntax\": true,\n",
+			"    \"isolatedModules\": true,\n",
+			"  },\n",
+			"}\n",
+		);
+		let tsconfig_good_hits = check_with_preset(
+			"functional:tsconfig",
+			good_tsconfig,
+			"tsconfig.json",
+			Lang::Json,
+		);
+		assert!(
+			tsconfig_good_hits.is_empty(),
+			"expected 0 violations on strict tsconfig.json, got {tsconfig_good_hits:?}"
+		);
+
+		let tsconfig_bad_hits = check_with_preset(
+			"functional:tsconfig",
+			"{\"compilerOptions\":{\"strict\":false}}\n",
+			"tsconfig.json",
+			Lang::Json,
+		);
+		assert!(
+			tsconfig_bad_hits
+				.iter()
+				.any(|id| id == "json.key.tsconfig-no-false-strict"),
+			"expected tsconfig-no-false-strict in {tsconfig_bad_hits:?}"
+		);
+		assert!(
+			tsconfig_bad_hits
+				.iter()
+				.any(|id| id == "json.module.tsconfig-require-no-unchecked-indexed-access"),
+			"expected tsconfig-require-no-unchecked-indexed-access in {tsconfig_bad_hits:?}"
+		);
 	}
 }

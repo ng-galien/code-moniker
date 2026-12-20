@@ -1,9 +1,11 @@
 use crate::check::expr::{
-	AggregateKind, Domain, DomainValueExpr, Lhs, LhsExpr, Node, NumberExpr, Rhs, ValueExpr,
+	AggregateKind, Domain, DomainValueExpr, Lhs, LhsExpr, Node, NumberExpr, Op, Rhs, ValueExpr,
 };
 use code_moniker_core::core::code_graph::{DefRecord, RefRecord};
 use code_moniker_core::core::kinds::KIND_MODULE;
 use code_moniker_core::lang::{Lang, covering_node};
+use rustc_hash::FxHashMap;
+use std::borrow::Cow;
 use std::collections::HashSet;
 use std::rc::Rc;
 use tree_sitter::Node as AstNode;
@@ -284,19 +286,93 @@ pub(super) fn ast_scope_node<'src>(
 	Ok(scope)
 }
 
-pub(super) fn ast_domain_items<'src>(
+#[derive(Clone, Copy)]
+pub(super) struct AstItem<'a> {
+	pub(super) node: AstNode<'a>,
+	field: &'static str,
+	parent_idx: Option<u32>,
+}
+
+impl AstItem<'_> {
+	pub(super) fn position(self) -> (u32, u32) {
+		(self.node.start_byte() as u32, self.node.end_byte() as u32)
+	}
+}
+
+pub(super) struct AstScopeIndex<'src> {
+	pub(super) scope_ancestors: Vec<&'static str>,
+	pub(super) items: Vec<AstItem<'src>>,
+	pub(super) by_kind: FxHashMap<&'static str, Vec<u32>>,
+}
+
+impl<'src> AstScopeIndex<'src> {
+	pub(super) fn candidate_indices(&self, filter: &Node) -> Option<Vec<u32>> {
+		let kinds = extract_required_ast_kinds(filter)?;
+		if kinds.is_empty() {
+			return Some(Vec::new());
+		}
+		if kinds.len() == 1 {
+			return Some(self.by_kind.get(kinds[0]).cloned().unwrap_or_default());
+		}
+		let mut indices = Vec::new();
+		for kind in kinds {
+			if let Some(bucket) = self.by_kind.get(kind) {
+				indices.extend_from_slice(bucket);
+			}
+		}
+		indices.sort_unstable();
+		indices.dedup();
+		Some(indices)
+	}
+}
+
+pub(super) fn extract_required_ast_kinds(filter: &Node) -> Option<Vec<&str>> {
+	match filter {
+		Node::Atom(atom) => match (&atom.lhs, atom.op, &atom.rhs) {
+			(LhsExpr::Attr(Lhs::Kind), Op::Eq, Rhs::Str(kind)) => Some(vec![kind.as_str()]),
+			_ => None,
+		},
+		Node::And(children) => {
+			let mut acc: Option<Vec<&str>> = None;
+			for child in children {
+				if let Some(next) = extract_required_ast_kinds(child) {
+					acc = Some(match acc {
+						None => next,
+						Some(prev) => prev.into_iter().filter(|k| next.contains(k)).collect(),
+					});
+				}
+			}
+			acc
+		}
+		Node::Or(children) => {
+			let mut out = Vec::new();
+			for child in children {
+				let next = extract_required_ast_kinds(child)?;
+				for kind in next {
+					if !out.contains(&kind) {
+						out.push(kind);
+					}
+				}
+			}
+			Some(out)
+		}
+		_ => None,
+	}
+}
+
+pub(super) fn ast_scope_index<'src>(
 	def_idx: usize,
 	ctx: &EvalCtx<'_, 'src>,
-) -> Result<Rc<Vec<DomainItem<'src>>>, AstScopeError> {
+) -> Result<Rc<AstScopeIndex<'src>>, AstScopeError> {
 	if let Some(cached) = ctx.ast_items_by_def.borrow().get(&def_idx).cloned() {
 		return cached;
 	}
 	let result = ast_scope_node(def_idx, ctx).and_then(named_descendants);
 	let retained = match &result {
-		Ok(items) => ctx
+		Ok(index) => ctx
 			.ast_cached_nodes
 			.get()
-			.checked_add(items.len())
+			.checked_add(index.items.len())
 			.filter(|total| *total <= MAX_AST_CACHED_NODES),
 		Err(_) => Some(ctx.ast_cached_nodes.get()),
 	};
@@ -312,31 +388,71 @@ pub(super) fn ast_domain_items<'src>(
 const MAX_AST_SCOPE_NODES: usize = 100_000;
 const MAX_AST_CACHED_NODES: usize = 100_000;
 
-fn named_descendants<'a>(scope: AstNode<'a>) -> Result<Rc<Vec<DomainItem<'a>>>, AstScopeError> {
+fn scope_ancestor_kinds(scope: AstNode<'_>) -> Vec<&'static str> {
+	let mut kinds = Vec::new();
+	let mut current = Some(scope);
+	while let Some(node) = current {
+		if node.is_named() {
+			kinds.push(node.kind());
+		}
+		current = node.parent();
+	}
+	kinds.reverse();
+	kinds
+}
+
+fn named_descendants<'a>(scope: AstNode<'a>) -> Result<Rc<AstScopeIndex<'a>>, AstScopeError> {
+	let scope_ancestors = scope_ancestor_kinds(scope);
 	let mut items = Vec::new();
+	let mut by_kind: FxHashMap<&'static str, Vec<u32>> = FxHashMap::default();
 	let mut visited = 0usize;
 	let mut cursor = scope.walk();
 	if !cursor.goto_first_child() {
-		return Ok(Rc::new(items));
+		return Ok(Rc::new(AstScopeIndex {
+			scope_ancestors,
+			items,
+			by_kind,
+		}));
 	}
+	let mut parent_stack: Vec<Option<u32>> = vec![None];
 	loop {
 		visited += 1;
 		if visited > MAX_AST_SCOPE_NODES {
 			return Err(AstScopeError::TraversalLimitExceeded);
 		}
 		let node = cursor.node();
-		if node.is_named() {
-			items.push(DomainItem::Ast { node });
-		}
+		let parent_idx = *parent_stack
+			.last()
+			.expect("parent stack tracks cursor depth");
+		let next_parent_idx = if node.is_named() {
+			let idx = items.len() as u32;
+			let field = cursor.field_name().unwrap_or("");
+			let kind = node.kind();
+			items.push(AstItem {
+				node,
+				field,
+				parent_idx,
+			});
+			by_kind.entry(kind).or_default().push(idx);
+			Some(idx)
+		} else {
+			parent_idx
+		};
 		if cursor.goto_first_child() {
+			parent_stack.push(next_parent_idx);
 			continue;
 		}
 		loop {
 			if cursor.goto_next_sibling() {
 				break;
 			}
+			parent_stack.pop();
 			if !cursor.goto_parent() || cursor.node() == scope {
-				return Ok(Rc::new(items));
+				return Ok(Rc::new(AstScopeIndex {
+					scope_ancestors,
+					items,
+					by_kind,
+				}));
 			}
 		}
 	}
@@ -530,22 +646,133 @@ fn project_ast_lhs_value(node: AstNode<'_>, lhs: Lhs) -> Option<Value> {
 }
 
 fn project_ast_string<'src>(
-	node: AstNode<'_>,
+	index: &AstScopeIndex<'src>,
+	item_idx: usize,
 	lhs: Lhs,
 	ctx: &EvalCtx<'_, 'src>,
-) -> Option<&'src str> {
+) -> Option<Cow<'src, str>> {
+	let item = index.items[item_idx];
 	match lhs {
-		Lhs::Kind => Some(node.kind()),
-		Lhs::Text => ctx.source.get(node.start_byte()..node.end_byte()),
+		Lhs::Kind => Some(Cow::Borrowed(item.node.kind())),
+		Lhs::Text => ctx
+			.source
+			.get(item.node.start_byte()..item.node.end_byte())
+			.map(Cow::Borrowed),
 		Lhs::ParentKind => {
-			let mut parent = node.parent();
-			while parent.is_some_and(|parent| !parent.is_named()) {
-				parent = parent.and_then(|parent| parent.parent());
+			if let Some(parent_idx) = item.parent_idx {
+				Some(Cow::Borrowed(index.items[parent_idx as usize].node.kind()))
+			} else {
+				index.scope_ancestors.last().copied().map(Cow::Borrowed)
 			}
-			Some(parent?.kind())
 		}
+		Lhs::Operator => Some(ast_operator(item.node, ctx.source)),
+		Lhs::Field => Some(Cow::Borrowed(item.field)),
+		Lhs::Ancestors => Some(Cow::Owned(build_ancestors_path(index, item_idx))),
+		Lhs::Children => Some(Cow::Owned(build_children_summary(item.node))),
 		_ => None,
 	}
+}
+
+fn ast_operator<'src>(node: AstNode<'_>, source: &'src str) -> Cow<'src, str> {
+	if let Some(op) = node.child_by_field_name("operator")
+		&& let Some(slice) = source.get(op.start_byte()..op.end_byte())
+	{
+		return Cow::Borrowed(slice);
+	}
+	let allow_type_kw = matches!(
+		node.kind(),
+		"import_statement" | "export_statement" | "import_specifier" | "export_specifier"
+	);
+	let mut cursor = node.walk();
+	let mut first: Option<&str> = None;
+	let mut joined: Option<String> = None;
+	if cursor.goto_first_child() {
+		loop {
+			let child = cursor.node();
+			if !child.is_named() {
+				let kw = child.kind();
+				let matched = matches!(
+					kw,
+					"let"
+						| "const" | "var" | "get"
+						| "set" | "readonly"
+						| "async" | "static"
+						| "abstract" | "declare"
+				) || (allow_type_kw && kw == "type");
+				if matched {
+					match (&mut joined, first) {
+						(Some(buf), _) => {
+							buf.push(' ');
+							buf.push_str(kw);
+						}
+						(None, Some(prev)) => {
+							let mut buf = String::with_capacity(prev.len() + 1 + kw.len());
+							buf.push_str(prev);
+							buf.push(' ');
+							buf.push_str(kw);
+							joined = Some(buf);
+						}
+						(None, None) => first = Some(kw),
+					}
+				}
+			}
+			if !cursor.goto_next_sibling() {
+				break;
+			}
+		}
+	}
+	if let Some(buf) = joined {
+		Cow::Owned(buf)
+	} else if let Some(kw) = first {
+		Cow::Borrowed(kw)
+	} else {
+		Cow::Borrowed("")
+	}
+}
+
+fn build_ancestors_path(index: &AstScopeIndex<'_>, item_idx: usize) -> String {
+	let mut local_chain = Vec::new();
+	let mut parent = index.items[item_idx].parent_idx;
+	while let Some(idx) = parent {
+		let p = index.items[idx as usize];
+		local_chain.push(p.node.kind());
+		parent = p.parent_idx;
+	}
+	let mut out = String::new();
+	for kind in &index.scope_ancestors {
+		out.push('/');
+		out.push_str(kind);
+	}
+	for kind in local_chain.into_iter().rev() {
+		out.push('/');
+		out.push_str(kind);
+	}
+	out
+}
+
+fn build_children_summary(node: AstNode<'_>) -> String {
+	let mut out = String::new();
+	let mut cursor = node.walk();
+	if !cursor.goto_first_child() {
+		return out;
+	}
+	loop {
+		let child = cursor.node();
+		if child.is_named() && !child.is_extra() {
+			if !out.is_empty() {
+				out.push(',');
+			}
+			if let Some(field) = cursor.field_name() {
+				out.push_str(field);
+				out.push(':');
+			}
+			out.push_str(child.kind());
+		}
+		if !cursor.goto_next_sibling() {
+			break;
+		}
+	}
+	out
 }
 
 const MAX_AST_DIAGNOSTIC_TEXT_BYTES: usize = 256;
@@ -577,7 +804,7 @@ pub(super) fn eval_domain_item_node(
 	ctx: &EvalCtx<'_, '_>,
 ) -> NodeOutcome {
 	match item {
-		DomainItem::Ast { node } => eval_ast_node(filter, node, ctx),
+		DomainItem::Ast { .. } => NodeOutcome::NotApplicable,
 		DomainItem::Def {
 			idx: Some(idx),
 			def,
@@ -588,10 +815,16 @@ pub(super) fn eval_domain_item_node(
 	}
 }
 
-fn eval_ast_node(filter: &Node, node: AstNode<'_>, ctx: &EvalCtx<'_, '_>) -> NodeOutcome {
+pub(super) fn eval_ast_item<'src>(
+	filter: &Node,
+	index: &AstScopeIndex<'src>,
+	item_idx: usize,
+	ctx: &EvalCtx<'_, 'src>,
+) -> NodeOutcome {
+	let node = index.items[item_idx].node;
 	let mut outcome = walk_node(
 		filter,
-		&|atom| eval_ast_atom(atom, node, ctx),
+		&|atom| eval_ast_atom(atom, index, item_idx, ctx),
 		&|_, _, _| NodeOutcome::NotApplicable,
 		&|_| NodeOutcome::NotApplicable,
 		&|_| NodeOutcome::NotApplicable,
@@ -602,24 +835,26 @@ fn eval_ast_node(filter: &Node, node: AstNode<'_>, ctx: &EvalCtx<'_, '_>) -> Nod
 	outcome
 }
 
-fn eval_ast_atom(
+fn eval_ast_atom<'src>(
 	atom: &crate::check::expr::Atom,
-	node: AstNode<'_>,
-	ctx: &EvalCtx<'_, '_>,
+	index: &AstScopeIndex<'src>,
+	item_idx: usize,
+	ctx: &EvalCtx<'_, 'src>,
 ) -> AtomOutcome {
 	if let LhsExpr::Attr(lhs) = &atom.lhs
-		&& let Some(value) = project_ast_string(node, *lhs, ctx)
+		&& let Some(value) = project_ast_string(index, item_idx, *lhs, ctx)
 	{
 		return match &atom.rhs {
 			Rhs::Projection(rhs) => {
-				let Some(rhs) = project_ast_string(node, *rhs, ctx) else {
+				let Some(rhs) = project_ast_string(index, item_idx, *rhs, ctx) else {
 					return AtomOutcome::NotApplicable;
 				};
-				apply_op_str_values(value, atom.op, rhs, bounded_ast_diagnostic_text)
+				apply_op_str_values(&value, atom.op, &rhs, bounded_ast_diagnostic_text)
 			}
-			_ => apply_op_str(value, atom, bounded_ast_diagnostic_text),
+			_ => apply_op_str(&value, atom, bounded_ast_diagnostic_text),
 		};
 	}
+	let node = index.items[item_idx].node;
 	let item = DomainItem::Ast { node };
 	let value = match &atom.lhs {
 		LhsExpr::Attr(lhs) => project_lhs_value(item, *lhs, ctx),

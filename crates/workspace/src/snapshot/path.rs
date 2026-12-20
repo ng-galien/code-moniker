@@ -84,6 +84,36 @@ pub struct BoundedPathScope {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct BoundedCorridorScope(BoundedPathScope);
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum CycleScope {
+	Module,
+	Symbol,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct CycleWitness {
+	pub edges: Vec<BoundedPathEdge>,
+}
+
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub struct CycleSearch {
+	pub cycles: Vec<CycleWitness>,
+	pub total_scc_count: usize,
+	pub coverage: BoundedPathCoverage,
+	pub explored_nodes: usize,
+	pub explored_edges: usize,
+	pub truncated: bool,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct BoundedCycleRequest<'a> {
+	pub members: &'a SymbolSet,
+	pub relations: &'a [String],
+	pub scope: CycleScope,
+	pub allow_self: bool,
+	pub max_cycles: usize,
+}
+
 #[derive(Clone, Copy, Debug)]
 pub struct BoundedPathRequest<'a> {
 	pub from: SymbolId,
@@ -303,6 +333,10 @@ impl<'a> BoundedPathEngine<'a> {
 		)
 		.run_between(request.from, request.to)
 	}
+
+	pub fn cycles(&self, request: BoundedCycleRequest<'_>) -> Option<CycleSearch> {
+		Some(find_cycles(self.read_index, request))
+	}
 }
 
 impl WorkspaceSnapshot {
@@ -364,6 +398,14 @@ pub fn bounded_corridor(
 	request: BoundedCorridorRequest<'_>,
 ) -> Option<BoundedCorridorSearch> {
 	BoundedPathEngine::new(index, linkage)?.corridor(request)
+}
+
+pub fn bounded_cycles(
+	index: &CodeIndex,
+	linkage: &LinkageSnapshot,
+	request: BoundedCycleRequest<'_>,
+) -> Option<CycleSearch> {
+	BoundedPathEngine::new(index, linkage)?.cycles(request)
 }
 
 struct PathTraversal<'a> {
@@ -1305,6 +1347,266 @@ fn reconstruct_path_from_any(
 	}
 	path.reverse();
 	Some(path)
+}
+
+fn find_cycles(
+	read_index: &super::LinkageReadIndex,
+	request: BoundedCycleRequest<'_>,
+) -> CycleSearch {
+	let mut seen_relations = FxHashSet::default();
+	let relations = request
+		.relations
+		.iter()
+		.map(String::as_str)
+		.filter(|relation| seen_relations.insert(*relation))
+		.collect::<Vec<_>>();
+	let mut references = ReferenceTraversal::default();
+	let mut edges: FxHashMap<(u32, u32), BoundedPathEdge> = FxHashMap::default();
+	let mut nodes = RoaringBitmap::new();
+	let member_files: Option<RoaringBitmap> = (request.scope == CycleScope::Module).then(|| {
+		let mut files = RoaringBitmap::new();
+		for ord in request.members.iter() {
+			if let Some(sym) = read_index.symbol(ord) {
+				files.insert(sym.file() as u32);
+			}
+		}
+		files
+	});
+	for src_ord in request.members.iter() {
+		let Some(src_sym) = read_index.symbol(src_ord) else {
+			references.tally_missing_ordinal();
+			continue;
+		};
+		let src_node = match request.scope {
+			CycleScope::Module => src_sym.file() as u32,
+			CycleScope::Symbol => src_ord.raw(),
+		};
+		nodes.insert(src_node);
+		for relation in &relations {
+			for posting in read_index.outgoing_postings(src_ord, &[*relation]) {
+				let mut unseen = posting.clone();
+				unseen.remove_all(&references.seen);
+				if !unseen.is_empty() {
+					references.observe(read_index, &unseen);
+					references.seen.union_with(&unseen);
+				}
+				let resolved = posting.intersection(read_index.classifications.resolved());
+				for ref_ord in resolved.iter() {
+					let (Some(tgt_ord), Some(ref_id)) = (
+						read_index.reference_target(ref_ord),
+						read_index.reference_id(ref_ord),
+					) else {
+						continue;
+					};
+					let Some(tgt_sym) = read_index.symbol(tgt_ord) else {
+						continue;
+					};
+					let tgt_node = match request.scope {
+						CycleScope::Module => tgt_sym.file() as u32,
+						CycleScope::Symbol => tgt_ord.raw(),
+					};
+					let target_in_scope = match &member_files {
+						Some(files) => files.contains(tgt_node),
+						None => request.members.contains(tgt_ord),
+					};
+					if !target_in_scope {
+						continue;
+					}
+					match request.scope {
+						CycleScope::Module if src_node == tgt_node => {
+							let is_self_import =
+								matches!(*relation, "imports_module" | "imports_symbol")
+									|| (*relation == "reexports" && src_sym == tgt_sym);
+							if request.allow_self || !is_self_import {
+								continue;
+							}
+						}
+						CycleScope::Symbol if src_node == tgt_node && request.allow_self => {
+							continue;
+						}
+						_ => {}
+					}
+					nodes.insert(tgt_node);
+					let candidate = BoundedPathEdge {
+						source: src_sym,
+						target: tgt_sym,
+						reference: ref_id,
+					};
+					edges
+						.entry((src_node, tgt_node))
+						.and_modify(|existing| {
+							if (ref_id.file(), ref_id.reference())
+								< (existing.reference.file(), existing.reference.reference())
+							{
+								*existing = candidate;
+							}
+						})
+						.or_insert(candidate);
+				}
+			}
+		}
+	}
+
+	let node_ids = nodes.iter().collect::<Vec<_>>();
+	let mut index_by_node = FxHashMap::default();
+	index_by_node.reserve(node_ids.len());
+	for (idx, node) in node_ids.iter().copied().enumerate() {
+		index_by_node.insert(node, idx);
+	}
+	let mut adjacency = vec![Vec::<(usize, BoundedPathEdge)>::new(); node_ids.len()];
+	let mut self_loops = vec![None::<BoundedPathEdge>; node_ids.len()];
+	for ((src_node, tgt_node), edge) in edges {
+		let (Some(&u), Some(&v)) = (index_by_node.get(&src_node), index_by_node.get(&tgt_node))
+		else {
+			continue;
+		};
+		if u == v {
+			self_loops[u] = Some(edge);
+		} else {
+			adjacency[u].push((v, edge));
+		}
+	}
+	for list in &mut adjacency {
+		list.sort_by_key(|(v, _)| *v);
+	}
+
+	let mut sccs = tarjan_scc(&adjacency);
+	let mut cyclic_sccs = Vec::new();
+	for scc in &mut sccs {
+		if scc.len() > 1 {
+			scc.sort_unstable();
+			cyclic_sccs.push(std::mem::take(scc));
+		} else if let Some(&only) = scc.first()
+			&& self_loops[only].is_some()
+		{
+			cyclic_sccs.push(vec![only]);
+		}
+	}
+	cyclic_sccs.sort_by_key(|scc| scc[0]);
+
+	let total_scc_count = cyclic_sccs.len();
+	let truncated = total_scc_count > request.max_cycles;
+	let mut cycles = Vec::with_capacity(total_scc_count.min(request.max_cycles));
+	for scc in cyclic_sccs.into_iter().take(request.max_cycles) {
+		if scc.len() == 1 {
+			if let Some(edge) = self_loops[scc[0]] {
+				cycles.push(CycleWitness { edges: vec![edge] });
+			}
+			continue;
+		}
+		if let Some(edges) = shortest_scc_cycle(&adjacency, &scc) {
+			cycles.push(CycleWitness { edges });
+		}
+	}
+
+	CycleSearch {
+		cycles,
+		total_scc_count,
+		coverage: references.coverage,
+		explored_nodes: node_ids.len(),
+		explored_edges: adjacency.iter().map(Vec::len).sum::<usize>()
+			+ self_loops.iter().filter(|edge| edge.is_some()).count(),
+		truncated,
+	}
+}
+
+fn tarjan_scc(adjacency: &[Vec<(usize, BoundedPathEdge)>]) -> Vec<Vec<usize>> {
+	let n = adjacency.len();
+	let mut next_index = 0usize;
+	let mut indices = vec![usize::MAX; n];
+	let mut lowlink = vec![0usize; n];
+	let mut on_stack = vec![false; n];
+	let mut tarjan_stack = Vec::new();
+	let mut call_stack: Vec<(usize, usize)> = Vec::new();
+	let mut sccs = Vec::new();
+
+	for start in 0..n {
+		if indices[start] != usize::MAX {
+			continue;
+		}
+		indices[start] = next_index;
+		lowlink[start] = next_index;
+		next_index += 1;
+		tarjan_stack.push(start);
+		on_stack[start] = true;
+		call_stack.push((start, 0));
+
+		while let Some((v, edge_idx)) = call_stack.pop() {
+			if edge_idx < adjacency[v].len() {
+				call_stack.push((v, edge_idx + 1));
+				let w = adjacency[v][edge_idx].0;
+				if indices[w] == usize::MAX {
+					indices[w] = next_index;
+					lowlink[w] = next_index;
+					next_index += 1;
+					tarjan_stack.push(w);
+					on_stack[w] = true;
+					call_stack.push((w, 0));
+				} else if on_stack[w] {
+					lowlink[v] = lowlink[v].min(indices[w]);
+				}
+			} else {
+				if lowlink[v] == indices[v] {
+					let mut scc = Vec::new();
+					while let Some(w) = tarjan_stack.pop() {
+						on_stack[w] = false;
+						scc.push(w);
+						if w == v {
+							break;
+						}
+					}
+					sccs.push(scc);
+				}
+				if let Some(&(parent, _)) = call_stack.last() {
+					lowlink[parent] = lowlink[parent].min(lowlink[v]);
+				}
+			}
+		}
+	}
+	sccs
+}
+
+fn shortest_scc_cycle(
+	adjacency: &[Vec<(usize, BoundedPathEdge)>],
+	scc: &[usize],
+) -> Option<Vec<BoundedPathEdge>> {
+	let members: FxHashSet<usize> = scc.iter().copied().collect();
+	let start = scc[0];
+	let mut queue = std::collections::VecDeque::new();
+	let mut pred: FxHashMap<usize, (usize, BoundedPathEdge)> = FxHashMap::default();
+	let mut visited = FxHashSet::default();
+	for &(next, edge) in &adjacency[start] {
+		if !members.contains(&next) {
+			continue;
+		}
+		if visited.insert(next) {
+			pred.insert(next, (start, edge));
+			queue.push_back(next);
+		}
+	}
+	while let Some(current) = queue.pop_front() {
+		for &(next, edge) in &adjacency[current] {
+			if !members.contains(&next) {
+				continue;
+			}
+			if next == start {
+				let mut edges = vec![edge];
+				let mut cursor = current;
+				while cursor != start {
+					let (prev, step) = pred.get(&cursor).copied()?;
+					edges.push(step);
+					cursor = prev;
+				}
+				edges.reverse();
+				return Some(edges);
+			}
+			if visited.insert(next) {
+				pred.insert(next, (current, edge));
+				queue.push_back(next);
+			}
+		}
+	}
+	None
 }
 
 #[cfg(test)]

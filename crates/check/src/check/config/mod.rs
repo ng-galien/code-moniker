@@ -48,6 +48,8 @@ pub struct Config {
 	#[serde(default)]
 	pub shape: HashMap<String, KindRules>,
 	#[serde(default)]
+	pub lang: MultiLangRules,
+	#[serde(default)]
 	pub default: LangRules,
 	#[serde(default)]
 	pub ts: LangRules,
@@ -180,6 +182,8 @@ pub struct WorkspaceRules {
 	pub group: WorkspaceGroupRules,
 	#[serde(default)]
 	pub path: Vec<WorkspacePathRuleEntry>,
+	#[serde(default)]
+	pub cycle: Vec<WorkspaceCycleRuleEntry>,
 	#[serde(default, rename = "source_group")]
 	pub source_groups: Vec<code_moniker_workspace::source_group::SourceGroupConfig>,
 }
@@ -277,6 +281,91 @@ const fn default_path_max_edges() -> usize {
 
 const fn default_path_max_pairs() -> usize {
 	10_000
+}
+
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq)]
+#[serde(rename_all = "snake_case")]
+pub enum WorkspaceCycleScope {
+	#[default]
+	Module,
+	Symbol,
+}
+
+#[derive(Debug, Deserialize, Clone)]
+#[serde(deny_unknown_fields)]
+pub struct WorkspaceCycleRuleEntry {
+	#[serde(default)]
+	pub id: Option<String>,
+	#[serde(default)]
+	pub severity: RuleSeverity,
+	#[serde(default)]
+	pub members: Option<String>,
+	#[serde(default)]
+	pub scope: WorkspaceCycleScope,
+	#[serde(default)]
+	pub relation: Vec<String>,
+	#[serde(default)]
+	pub allow_self: bool,
+	#[serde(default)]
+	pub min_coverage: Option<usize>,
+	#[serde(default = "default_cycle_max_cycles")]
+	pub max_cycles: usize,
+	#[serde(default)]
+	pub require_non_empty: bool,
+	#[serde(default)]
+	pub message: Option<String>,
+	#[serde(default)]
+	pub rationale: Option<String>,
+	#[serde(skip)]
+	source: Option<RuleSourceMarker>,
+}
+
+const fn default_cycle_max_cycles() -> usize {
+	32
+}
+
+impl WorkspaceCycleRuleEntry {
+	pub fn effective_relations(&self) -> Vec<String> {
+		if !self.relation.is_empty() {
+			return self.relation.clone();
+		}
+		match self.scope {
+			WorkspaceCycleScope::Module => vec![
+				"imports_module".to_string(),
+				"imports_symbol".to_string(),
+				"reexports".to_string(),
+			],
+			WorkspaceCycleScope::Symbol => vec!["calls".to_string(), "method_call".to_string()],
+		}
+	}
+}
+
+#[derive(Debug, Default, Deserialize, Clone)]
+#[serde(deny_unknown_fields)]
+pub struct MultiLangRules {
+	#[serde(default, rename = "where")]
+	pub rules: Vec<MultiLangRuleEntry>,
+}
+
+#[derive(Debug, Deserialize, Clone)]
+#[serde(deny_unknown_fields)]
+pub struct MultiLangRuleEntry {
+	#[serde(default)]
+	pub id: Option<String>,
+	pub langs: Vec<String>,
+	#[serde(default)]
+	pub kind: Option<String>,
+	#[serde(default)]
+	pub shape: Option<String>,
+	#[serde(default)]
+	pub refs: bool,
+	pub expr: String,
+	#[serde(default)]
+	pub severity: RuleSeverity,
+	#[serde(default)]
+	pub message: Option<String>,
+	#[serde(default)]
+	pub rationale: Option<String>,
 }
 
 #[derive(Debug, Default, Deserialize, Clone)]
@@ -381,6 +470,10 @@ pub enum ConfigError {
 	InvalidWorkspaceGroup { at: String, message: String },
 	#[error("invalid workspace path rule `{at}`: {message}")]
 	InvalidWorkspacePath { at: String, message: String },
+	#[error("invalid workspace cycle rule `{at}`: {message}")]
+	InvalidWorkspaceCycle { at: String, message: String },
+	#[error("invalid multi-language rule `{at}`: {message}")]
+	InvalidMultiLangRule { at: String, message: String },
 	#[error("workspace.min_linkage_coverage must be between 0 and 100, got {value}")]
 	InvalidWorkspaceCoverage { value: usize },
 	#[error("unknown kind `{kind}` under `[{section}.{kind}]` (allowed: {allowed})")]
@@ -515,6 +608,7 @@ pub enum ConfigError {
 pub(crate) fn load_default() -> Result<Config, ConfigError> {
 	let mut cfg: Config =
 		toml::from_str(DEFAULT_PRESET).map_err(ConfigError::DefaultPresetInvalid)?;
+	expand_multi_lang_rules(&mut cfg, "<embedded preset>")?;
 	validate(&cfg, "<embedded preset>")?;
 	seed_rule_sources(&mut cfg, RuleSourceKind::EmbeddedDefault, None, None);
 	Ok(cfg)
@@ -628,12 +722,13 @@ fn parse_inline_configs(inline_sources: &[String]) -> Result<Vec<Config>, Config
 
 fn parse_inline_config(raw: &str, index: usize) -> Result<Config, ConfigError> {
 	let path = inline_rules_label(index);
-	let user: Config = toml::from_str(raw).map_err(|error| ConfigError::UserConfig {
+	let mut user: Config = toml::from_str(raw).map_err(|error| ConfigError::UserConfig {
 		path: path.clone(),
 		error,
 	})?;
 	ensure_source_groups_owned_by_project_root(&user, &path, false)?;
 	ensure_rule_taxonomy_owned_by_project_root(&user, &path, false)?;
+	expand_multi_lang_rules(&mut user, &path)?;
 	resolve_aliases(&user.aliases)?;
 	validate_structure(&user, &path)?;
 	Ok(user)
@@ -679,12 +774,13 @@ fn load_from_str_with_origin(
 	project_root: bool,
 	source_kind: RuleSourceKind,
 ) -> Result<Config, ConfigError> {
-	let user: Config = toml::from_str(raw).map_err(|error| ConfigError::UserConfig {
+	let mut user: Config = toml::from_str(raw).map_err(|error| ConfigError::UserConfig {
 		path: path.to_string(),
 		error,
 	})?;
 	ensure_source_groups_owned_by_project_root(&user, path, project_root)?;
 	ensure_rule_taxonomy_owned_by_project_root(&user, path, project_root)?;
+	expand_multi_lang_rules(&mut user, path)?;
 	validate(&user, path)?;
 	let include_defaults = default_rules.unwrap_or_else(|| user.default_rules.unwrap_or(true));
 	load_with_project(
@@ -807,7 +903,7 @@ fn read_user_config(
 		path: p.display().to_string(),
 		error,
 	})?;
-	let user: Config = toml::from_str(&raw).map_err(|error| ConfigError::UserConfig {
+	let mut user: Config = toml::from_str(&raw).map_err(|error| ConfigError::UserConfig {
 		path: p.display().to_string(),
 		error,
 	})?;
@@ -821,6 +917,7 @@ fn read_user_config(
 		&p.display().to_string(),
 		is_project_root_config(p, project_root),
 	)?;
+	expand_multi_lang_rules(&mut user, &p.display().to_string())?;
 	validate(&user, &p.display().to_string())?;
 	let project = is_project_root_config(p, project_root);
 	Ok(Some(LoadedConfig {
@@ -976,6 +1073,7 @@ fn merge_into(base: &mut Config, ov: Config) {
 	merge_kind(&mut base.workspace.symbol, ov.workspace.symbol);
 	merge_group(&mut base.workspace.group, ov.workspace.group);
 	merge_path(&mut base.workspace.path, ov.workspace.path);
+	merge_cycle(&mut base.workspace.cycle, ov.workspace.cycle);
 	base.workspace
 		.source_groups
 		.extend(ov.workspace.source_groups);
@@ -1024,6 +1122,246 @@ fn merge_path(base: &mut Vec<WorkspacePathRuleEntry>, ov: Vec<WorkspacePathRuleE
 			None => base.push(ov_rule),
 		}
 	}
+}
+
+fn merge_cycle(base: &mut Vec<WorkspaceCycleRuleEntry>, ov: Vec<WorkspaceCycleRuleEntry>) {
+	for ov_rule in ov {
+		match ov_rule
+			.id
+			.as_deref()
+			.and_then(|id| base.iter().position(|rule| rule.id.as_deref() == Some(id)))
+		{
+			Some(index) => base[index] = ov_rule,
+			None => base.push(ov_rule),
+		}
+	}
+}
+
+pub(crate) fn expand_multi_lang_rules(cfg: &mut Config, _path: &str) -> Result<(), ConfigError> {
+	let entries = std::mem::take(&mut cfg.lang.rules);
+	for (index, entry) in entries.into_iter().enumerate() {
+		let at = entry
+			.id
+			.as_deref()
+			.map_or_else(|| format!("lang.where_{index}"), |id| format!("lang.{id}"));
+		if entry.langs.is_empty() {
+			return Err(ConfigError::InvalidMultiLangRule {
+				at,
+				message: "`langs` must contain at least one language".to_string(),
+			});
+		}
+		let kind_target = entry.kind.as_deref().map(str::trim);
+		let shape_target = entry.shape.as_deref().map(str::trim);
+		let selector_count = usize::from(kind_target.is_some())
+			+ usize::from(shape_target.is_some())
+			+ usize::from(entry.refs);
+		if selector_count != 1 {
+			return Err(ConfigError::InvalidMultiLangRule {
+				at,
+				message: "specify exactly one of `kind`, `shape`, or `refs = true`".to_string(),
+			});
+		}
+		if let Some(kind) = kind_target
+			&& kind.is_empty()
+		{
+			return Err(ConfigError::InvalidMultiLangRule {
+				at,
+				message: "`kind` must not be empty".to_string(),
+			});
+		}
+		if let Some(shape) = shape_target
+			&& shape.is_empty()
+		{
+			return Err(ConfigError::InvalidMultiLangRule {
+				at,
+				message: "`shape` must not be empty".to_string(),
+			});
+		}
+		let mut seen = HashSet::new();
+		for raw_lang in &entry.langs {
+			let trimmed = raw_lang.trim();
+			let Some(lang) = lang_from_config_section(trimmed) else {
+				let allowed = Lang::ALL
+					.iter()
+					.map(|lang| config_section(*lang))
+					.collect::<Vec<_>>()
+					.join(", ");
+				return Err(ConfigError::InvalidMultiLangRule {
+					at,
+					message: format!("unknown language `{trimmed}` (allowed: {allowed})"),
+				});
+			};
+			if !seen.insert(lang) {
+				return Err(ConfigError::InvalidMultiLangRule {
+					at,
+					message: format!("duplicate language `{trimmed}` in `langs`"),
+				});
+			}
+			let rule = RuleEntry {
+				id: entry.id.clone(),
+				expr: entry.expr.clone(),
+				severity: entry.severity,
+				message: entry.message.clone(),
+				rationale: entry.rationale.clone(),
+				source: None,
+			};
+			let target = cfg.for_lang_mut(lang);
+			if let Some(kind) = kind_target {
+				target
+					.kinds
+					.entry(kind.to_string())
+					.or_default()
+					.rules
+					.push(rule);
+			} else if let Some(shape) = shape_target {
+				target
+					.shape
+					.entry(shape.to_string())
+					.or_default()
+					.rules
+					.push(rule);
+			} else {
+				target
+					.kinds
+					.entry("refs".to_string())
+					.or_default()
+					.rules
+					.push(rule);
+			}
+		}
+	}
+	Ok(())
+}
+
+fn lang_from_config_section(name: &str) -> Option<Lang> {
+	Lang::ALL
+		.iter()
+		.copied()
+		.find(|lang| config_section(*lang) == name || lang.tag() == name)
+}
+
+pub(crate) fn expand_local_aliases(
+	cfg: &mut Config,
+	source_label: &str,
+) -> Result<(), ConfigError> {
+	if cfg.aliases.is_empty() {
+		return Ok(());
+	}
+	let resolved = resolve_aliases(&cfg.aliases)?;
+	let substitute = |expr: &mut String, at: &str| -> Result<(), ConfigError> {
+		let expanded = substitute_aliases_utf8(expr, &resolved, at)?;
+		*expr = expanded;
+		Ok(())
+	};
+	for (index, rule) in cfg.refs.rules.iter_mut().enumerate() {
+		let at = format!("{source_label}:refs.{}", rule.fallback_id(index));
+		substitute(&mut rule.expr, &at)?;
+	}
+	for (index, rule) in cfg.workspace.symbol.rules.iter_mut().enumerate() {
+		let at = format!(
+			"{source_label}:workspace.symbol.{}",
+			rule.fallback_id(index)
+		);
+		substitute(&mut rule.expr, &at)?;
+	}
+	for (index, rule) in cfg.workspace.group.rules.iter_mut().enumerate() {
+		let at = format!("{source_label}:workspace.group.{}", rule.fallback_id(index));
+		substitute(&mut rule.members, &at)?;
+		substitute(&mut rule.expr, &at)?;
+	}
+	for (index, rule) in cfg.workspace.path.iter_mut().enumerate() {
+		let at = format!("{source_label}:workspace.path.{}", rule.fallback_id(index));
+		substitute(&mut rule.from, &at)?;
+		substitute(&mut rule.to, &at)?;
+		if let Some(via) = rule.via.as_mut() {
+			substitute(via, &at)?;
+		}
+	}
+	for (index, rule) in cfg.workspace.cycle.iter_mut().enumerate() {
+		let at = format!("{source_label}:workspace.cycle.{}", rule.fallback_id(index));
+		if let Some(members) = rule.members.as_mut() {
+			substitute(members, &at)?;
+		}
+	}
+	for (shape, rules) in &mut cfg.shape {
+		for (index, rule) in rules.rules.iter_mut().enumerate() {
+			let at = format!("{source_label}:shape.{shape}.{}", rule.fallback_id(index));
+			substitute(&mut rule.expr, &at)?;
+		}
+	}
+	expand_lang_rule_aliases(&mut cfg.default, "default", source_label, &resolved)?;
+	for lang in Lang::ALL {
+		let section = config_section(*lang);
+		expand_lang_rule_aliases(cfg.for_lang_mut(*lang), section, source_label, &resolved)?;
+	}
+	cfg.aliases.clear();
+	Ok(())
+}
+
+fn expand_lang_rule_aliases(
+	rules: &mut LangRules,
+	section: &str,
+	source_label: &str,
+	resolved: &HashMap<String, String>,
+) -> Result<(), ConfigError> {
+	for (shape, kind_rules) in &mut rules.shape {
+		for (index, rule) in kind_rules.rules.iter_mut().enumerate() {
+			let at = format!(
+				"{source_label}:{section}.shape.{shape}.{}",
+				rule.fallback_id(index)
+			);
+			rule.expr = substitute_aliases_utf8(&rule.expr, resolved, &at)?;
+		}
+	}
+	for (kind, kind_rules) in &mut rules.kinds {
+		for (index, rule) in kind_rules.rules.iter_mut().enumerate() {
+			let at = format!(
+				"{source_label}:{section}.{kind}.{}",
+				rule.fallback_id(index)
+			);
+			rule.expr = substitute_aliases_utf8(&rule.expr, resolved, &at)?;
+		}
+	}
+	Ok(())
+}
+
+fn substitute_aliases_utf8(
+	expr: &str,
+	resolved: &HashMap<String, String>,
+	at: &str,
+) -> Result<String, ConfigError> {
+	let mut out = String::with_capacity(expr.len());
+	let bytes = expr.as_bytes();
+	let mut i = 0;
+	let mut copied_until = 0;
+	while i < bytes.len() {
+		if bytes[i] == b'$' {
+			let start = i + 1;
+			let mut end = start;
+			while end < bytes.len() && (bytes[end].is_ascii_alphanumeric() || bytes[end] == b'_') {
+				end += 1;
+			}
+			if end > start {
+				let name = &expr[start..end];
+				let Some(expanded) = resolved.get(name) else {
+					return Err(ConfigError::UnknownAlias {
+						name: name.to_string(),
+						at: at.to_string(),
+					});
+				};
+				out.push_str(&expr[copied_until..i]);
+				out.push('(');
+				out.push_str(expanded);
+				out.push(')');
+				copied_until = end;
+				i = end;
+				continue;
+			}
+		}
+		i += 1;
+	}
+	out.push_str(&expr[copied_until..]);
+	Ok(out)
 }
 
 fn merge_refs(base: &mut RefsRules, ov: RefsRules) {
@@ -1134,6 +1472,7 @@ fn expand_refs(
 	let mut out = String::with_capacity(body.len());
 	let bytes = body.as_bytes();
 	let mut i = 0;
+	let mut copied_until = 0;
 	while i < bytes.len() {
 		if bytes[i] == b'$' {
 			let start = i + 1;
@@ -1144,16 +1483,18 @@ fn expand_refs(
 			if j > start {
 				let name = &body[start..j];
 				let expanded = resolve_one(name, src, resolved, stack)?;
+				out.push_str(&body[copied_until..i]);
 				out.push('(');
 				out.push_str(&expanded);
 				out.push(')');
+				copied_until = j;
 				i = j;
 				continue;
 			}
 		}
-		out.push(bytes[i] as char);
 		i += 1;
 	}
+	out.push_str(&body[copied_until..]);
 	Ok(out)
 }
 
@@ -1232,6 +1573,9 @@ fn validate_structure(cfg: &Config, path: &str) -> Result<(), ConfigError> {
 	}
 	for (index, rule) in cfg.workspace.path.iter().enumerate() {
 		validate_workspace_path(rule, index)?;
+	}
+	for (index, rule) in cfg.workspace.cycle.iter().enumerate() {
+		validate_workspace_cycle(rule, index)?;
 	}
 	validate_shape_section(&cfg.shape, "shape", None)?;
 	if !cfg.default.shape.is_empty() {
@@ -1501,6 +1845,47 @@ fn validate_workspace_path(rule: &WorkspacePathRuleEntry, index: usize) -> Resul
 	Ok(())
 }
 
+fn validate_workspace_cycle(
+	rule: &WorkspaceCycleRuleEntry,
+	index: usize,
+) -> Result<(), ConfigError> {
+	let at = rule.id.as_deref().map_or_else(
+		|| format!("workspace.cycle.where_{index}"),
+		|id| format!("workspace.cycle.{id}"),
+	);
+	let Some(id) = rule.id.as_deref() else {
+		return Err(ConfigError::InvalidWorkspaceCycle {
+			at,
+			message: "`id` is required for stable diagnostics".to_string(),
+		});
+	};
+	if !is_stable_group_rule_id(id) {
+		return Err(ConfigError::InvalidWorkspaceCycle {
+			at,
+			message:
+				"`id` may contain ASCII letters, digits, `_`, `-`, and well-formed `@` component scopes"
+					.to_string(),
+		});
+	}
+	let invalid = if rule
+		.members
+		.as_deref()
+		.is_some_and(|members| members.trim().is_empty())
+	{
+		Some("`members` must not be empty when specified".to_string())
+	} else if !(1..=10_000).contains(&rule.max_cycles) {
+		Some("`max_cycles` must be between 1 and 10000".to_string())
+	} else if rule.min_coverage.is_some_and(|coverage| coverage > 100) {
+		Some("`min_coverage` must be between 0 and 100".to_string())
+	} else {
+		None
+	};
+	if let Some(message) = invalid {
+		return Err(ConfigError::InvalidWorkspaceCycle { at, message });
+	}
+	Ok(())
+}
+
 fn validate_shape_section(
 	rules: &HashMap<String, KindRules>,
 	section: &str,
@@ -1724,6 +2109,12 @@ impl WorkspacePathRuleEntry {
 	}
 }
 
+impl WorkspaceCycleRuleEntry {
+	pub(crate) fn fallback_id(&self, idx: usize) -> String {
+		self.id.clone().unwrap_or_else(|| format!("where_{idx}"))
+	}
+}
+
 fn compile_patterns(
 	patterns: &[String],
 	profile: &str,
@@ -1817,6 +2208,7 @@ fn filter_workspace_rules(workspace: &mut WorkspaceRules, enable: &[Regex], disa
 		disable,
 	);
 	filter_path_rules(&mut workspace.path, "workspace.path", enable, disable);
+	filter_cycle_rules(&mut workspace.cycle, "workspace.cycle", enable, disable);
 }
 
 fn filter_group_rules(
@@ -1839,6 +2231,24 @@ fn filter_group_rules(
 
 fn filter_path_rules(
 	rules: &mut Vec<WorkspacePathRuleEntry>,
+	prefix: &str,
+	enable: &[Regex],
+	disable: &[Regex],
+) {
+	if rules.is_empty() || (enable.is_empty() && disable.is_empty()) {
+		return;
+	}
+	let mut index = 0;
+	rules.retain(|rule| {
+		let full = format!("{prefix}.{}", rule.fallback_id(index));
+		index += 1;
+		(enable.is_empty() || enable.iter().any(|regex| regex.is_match(&full)))
+			&& !disable.iter().any(|regex| regex.is_match(&full))
+	});
+}
+
+fn filter_cycle_rules(
+	rules: &mut Vec<WorkspaceCycleRuleEntry>,
 	prefix: &str,
 	enable: &[Regex],
 	disable: &[Regex],
@@ -1936,6 +2346,9 @@ fn mark_rule_sources(cfg: &mut Config, marker: &RuleSourceMarker) {
 	for rule in &mut cfg.workspace.path {
 		rule.source = Some(marker.clone());
 	}
+	for rule in &mut cfg.workspace.cycle {
+		rule.source = Some(marker.clone());
+	}
 	for rules in cfg.shape.values_mut() {
 		mark_kind_sources(rules, marker);
 	}
@@ -1978,6 +2391,10 @@ fn collect_rule_declarations(cfg: &Config) -> Vec<(String, String, Option<RuleSo
 	for (index, rule) in cfg.workspace.path.iter().enumerate() {
 		let id = rule.fallback_id(index);
 		out.push((format!("workspace.path.{id}"), id, rule.source.clone()));
+	}
+	for (index, rule) in cfg.workspace.cycle.iter().enumerate() {
+		let id = rule.fallback_id(index);
+		out.push((format!("workspace.cycle.{id}"), id, rule.source.clone()));
 	}
 	for (shape, rules) in &cfg.shape {
 		collect_kind_declarations(&format!("shape.{shape}"), rules, &mut out);
@@ -4157,5 +4574,219 @@ roots = ["src"]
 				lang.tag()
 			);
 		}
+	}
+
+	#[test]
+	fn multi_lang_where_expands_kind_shape_and_refs_and_rejects_invalid_targets() {
+		let cfg = load_from_str(
+			r#"
+			[[lang.where]]
+			id = "no-let"
+			langs = ["ts", "tsx"]
+			kind = "module"
+			severity = "error"
+			expr = "name != 'bad'"
+
+			[[lang.where]]
+			id = "small-callable"
+			langs = ["ts", "rust"]
+			shape = "callable"
+			severity = "warn"
+			expr = "lines <= 50"
+
+			[[lang.where]]
+			id = "no-self"
+			langs = ["ts", "tsx"]
+			refs = true
+			expr = "source != target"
+			"#,
+			"<test>",
+			Some(false),
+		)
+		.expect("multi-lang config should expand cleanly");
+
+		assert!(cfg.lang.rules.is_empty());
+		assert_eq!(
+			cfg.ts.kinds["module"].rules[0].id.as_deref(),
+			Some("no-let")
+		);
+		assert_eq!(
+			cfg.tsx.kinds["module"].rules[0].id.as_deref(),
+			Some("no-let")
+		);
+		assert_eq!(
+			cfg.ts.shape["callable"].rules[0].id.as_deref(),
+			Some("small-callable")
+		);
+		assert_eq!(
+			cfg.rust.shape["callable"].rules[0].id.as_deref(),
+			Some("small-callable")
+		);
+		assert_eq!(cfg.ts.kinds["refs"].rules[0].id.as_deref(), Some("no-self"));
+		assert_eq!(
+			cfg.tsx.kinds["refs"].rules[0].id.as_deref(),
+			Some("no-self")
+		);
+
+		for bad in [
+			r#"
+			[[lang.where]]
+			id = "empty-langs"
+			langs = []
+			kind = "module"
+			expr = "name != 'x'"
+			"#,
+			r#"
+			[[lang.where]]
+			id = "dup-langs"
+			langs = ["ts", "ts"]
+			kind = "module"
+			expr = "name != 'x'"
+			"#,
+			r#"
+			[[lang.where]]
+			id = "no-selector"
+			langs = ["ts"]
+			expr = "name != 'x'"
+			"#,
+			r#"
+			[[lang.where]]
+			id = "two-selectors"
+			langs = ["ts"]
+			kind = "module"
+			refs = true
+			expr = "name != 'x'"
+			"#,
+			r#"
+			[[lang.where]]
+			id = "unknown-lang"
+			langs = ["cobol"]
+			kind = "module"
+			expr = "name != 'x'"
+			"#,
+		] {
+			let err = load_from_str(bad, "<test>", Some(false)).unwrap_err();
+			assert!(
+				matches!(err, ConfigError::InvalidMultiLangRule { .. }),
+				"expected InvalidMultiLangRule, got {err:?}"
+			);
+		}
+	}
+
+	#[test]
+	fn workspace_cycle_validates_defaults_merges_and_profiles() {
+		let mut cfg = load_from_str(
+			r#"
+			[[workspace.cycle]]
+			id = "no-module-cycles"
+			severity = "warn"
+			min_coverage = 95
+			message = "Cycle: {cycle}"
+
+			[[workspace.cycle]]
+			id = "no-symbol-cycles"
+			scope = "symbol"
+			allow_self = true
+			max_cycles = 8
+
+			[profiles.modules-only]
+			enable = ["^workspace\\.cycle\\.no-module-cycles$"]
+			"#,
+			"<test>",
+			Some(false),
+		)
+		.expect("cycle config should load");
+
+		assert_eq!(cfg.workspace.cycle.len(), 2);
+		assert_eq!(cfg.workspace.cycle[0].scope, WorkspaceCycleScope::Module);
+		assert_eq!(
+			cfg.workspace.cycle[0].effective_relations(),
+			vec!["imports_module", "imports_symbol", "reexports"]
+		);
+		assert_eq!(cfg.workspace.cycle[1].scope, WorkspaceCycleScope::Symbol);
+		assert_eq!(
+			cfg.workspace.cycle[1].effective_relations(),
+			vec!["calls", "method_call"]
+		);
+		assert!(cfg.workspace.cycle[1].allow_self);
+		assert_eq!(cfg.workspace.cycle[1].max_cycles, 8);
+
+		cfg.apply_profile("modules-only").expect("profile applies");
+		assert_eq!(cfg.workspace.cycle.len(), 1);
+		assert_eq!(
+			cfg.workspace.cycle[0].id.as_deref(),
+			Some("no-module-cycles")
+		);
+
+		for bad in [
+			r#"
+			[[workspace.cycle]]
+			scope = "module"
+			"#,
+			r#"
+			[[workspace.cycle]]
+			id = "empty-members"
+			members = "   "
+			"#,
+			r#"
+			[[workspace.cycle]]
+			id = "bad-max"
+			max_cycles = 0
+			"#,
+			r#"
+			[[workspace.cycle]]
+			id = "bad-cov"
+			min_coverage = 101
+			"#,
+		] {
+			let err = load_from_str(bad, "<test>", Some(false)).unwrap_err();
+			assert!(
+				matches!(err, ConfigError::InvalidWorkspaceCycle { .. }),
+				"expected InvalidWorkspaceCycle, got {err:?}"
+			);
+		}
+	}
+
+	#[test]
+	fn expand_local_aliases_isolates_chained_utf8_aliases_without_leaking() {
+		let mut cfg: Config = toml::from_str(
+			r#"
+			[aliases]
+			inner = "text =~ 'café'"
+			outer = "name = 'foo' AND $inner"
+
+			[[ts.module.where]]
+			id = "check-utf8"
+			expr = "$outer"
+
+			[[workspace.cycle]]
+			id = "cycle-members"
+			members = "$outer"
+
+			[[workspace.path]]
+			id = "path-via"
+			from = "name = 'a'"
+			to = "name = 'b'"
+			via = "$outer"
+			expect = "all_paths_via"
+			"#,
+		)
+		.expect("parse raw config");
+		expand_local_aliases(&mut cfg, "preset:demo:core").expect("expand local aliases");
+		assert!(cfg.aliases.is_empty());
+		assert!(cfg.ts.kinds["module"].rules[0].expr.contains("café"));
+		assert!(!cfg.ts.kinds["module"].rules[0].expr.contains("$outer"));
+		assert!(
+			cfg.workspace.cycle[0]
+				.members
+				.as_deref()
+				.is_some_and(|m| m.contains("café") && !m.contains("$outer"))
+		);
+		assert!(
+			cfg.workspace.path[0]
+				.via
+				.as_deref()
+				.is_some_and(|v| v.contains("café") && !v.contains("$outer"))
+		);
 	}
 }

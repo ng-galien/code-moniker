@@ -31,9 +31,227 @@ fn parse_with_language(source: &str, jsx: bool) -> Tree {
 	parser.set_language(&language).unwrap_or_else(|err| {
 		panic!("failed to load tree-sitter TypeScript grammar: {err}");
 	});
-	parser.parse(source, None).unwrap_or_else(|| {
+	let tree = parser.parse(source, None).unwrap_or_else(|| {
 		panic!("tree-sitter parse returned None on a non-cancelled call");
-	})
+	});
+	if !tree.root_node().has_error() {
+		return tree;
+	}
+	let Some(sanitized) = rewrite_export_type_star(source.as_bytes()) else {
+		return tree;
+	};
+	let reparsed = parser.parse(&sanitized, None).unwrap_or_else(|| {
+		panic!("tree-sitter parse returned None on a non-cancelled call");
+	});
+	if !reparsed.root_node().has_error()
+		|| count_error_nodes(reparsed.root_node()) < count_error_nodes(tree.root_node())
+	{
+		reparsed
+	} else {
+		tree
+	}
+}
+
+fn count_error_nodes(root: tree_sitter::Node<'_>) -> usize {
+	let mut count = 0usize;
+	let mut cursor = root.walk();
+	let mut descend = true;
+	loop {
+		if descend {
+			let node = cursor.node();
+			if node.is_error() || node.is_missing() {
+				count += 1;
+			}
+			if node.has_error() && cursor.goto_first_child() {
+				continue;
+			}
+		}
+		if cursor.goto_next_sibling() {
+			descend = true;
+		} else if cursor.goto_parent() {
+			descend = false;
+		} else {
+			return count;
+		}
+	}
+}
+
+/// Replaces the 4-byte `type` keyword in TS 5.0 `export type * [as ns] from '...'`
+/// with 4 ASCII spaces so `tree-sitter-typescript` parses cleanly while keeping
+/// every byte offset, line, column, and original source slice unchanged.
+fn rewrite_export_type_star(source: &[u8]) -> Option<String> {
+	let mut out: Option<Vec<u8>> = None;
+	let mut i = 0usize;
+	let mut template_brace_depths: Vec<usize> = Vec::new();
+	while i < source.len() {
+		match source[i] {
+			b'/' if source.get(i + 1) == Some(&b'/') => {
+				i += 2;
+				while i < source.len() && source[i] != b'\n' {
+					i += 1;
+				}
+			}
+			b'/' if source.get(i + 1) == Some(&b'*') => {
+				i += 2;
+				while i + 1 < source.len() && !(source[i] == b'*' && source[i + 1] == b'/') {
+					i += 1;
+				}
+				i = (i + 2).min(source.len());
+			}
+			b'\'' | b'"' => {
+				i = skip_quoted_bytes(source, i, source[i]);
+			}
+			b'`' => {
+				i = skip_template_bytes(source, i + 1, &mut template_brace_depths);
+			}
+			b'{' if !template_brace_depths.is_empty() => {
+				if let Some(depth) = template_brace_depths.last_mut() {
+					*depth += 1;
+				}
+				i += 1;
+			}
+			b'}' if !template_brace_depths.is_empty() => {
+				if let Some(depth) = template_brace_depths.last_mut() {
+					if *depth == 0 {
+						template_brace_depths.pop();
+						i = skip_template_bytes(source, i + 1, &mut template_brace_depths);
+						continue;
+					}
+					*depth -= 1;
+				}
+				i += 1;
+			}
+			b'e' if is_export_keyword_start(source, i) => {
+				if let Some(type_pos) = match_export_type_star(source, i) {
+					let buf = out.get_or_insert_with(|| source.to_vec());
+					buf[type_pos..type_pos + 4].fill(b' ');
+					i = type_pos + 4;
+				} else {
+					i += 6;
+				}
+			}
+			_ => i += 1,
+		}
+	}
+	out.map(|bytes| String::from_utf8(bytes).expect("ASCII space substitution keeps UTF-8"))
+}
+
+fn skip_quoted_bytes(source: &[u8], start: usize, quote: u8) -> usize {
+	let mut i = start + 1;
+	while i < source.len() {
+		match source[i] {
+			b'\\' => i = (i + 2).min(source.len()),
+			b if b == quote => return i + 1,
+			_ => i += 1,
+		}
+	}
+	source.len()
+}
+
+fn skip_template_bytes(source: &[u8], start: usize, brace_depths: &mut Vec<usize>) -> usize {
+	let mut i = start;
+	while i < source.len() {
+		match source[i] {
+			b'\\' => i = (i + 2).min(source.len()),
+			b'`' => return i + 1,
+			b'$' if source.get(i + 1) == Some(&b'{') => {
+				brace_depths.push(0);
+				return i + 2;
+			}
+			_ => i += 1,
+		}
+	}
+	source.len()
+}
+
+fn is_ident_byte(b: u8) -> bool {
+	b.is_ascii_alphanumeric() || b == b'_' || b == b'$'
+}
+
+fn is_export_keyword_start(source: &[u8], i: usize) -> bool {
+	if !source[i..].starts_with(b"export") {
+		return false;
+	}
+	if source.get(i + 6).is_some_and(|b| is_ident_byte(*b)) {
+		return false;
+	}
+	let Some(prev) = prev_non_trivia_byte(source, i) else {
+		return true;
+	};
+	!is_ident_byte(prev) && prev != b'.'
+}
+
+fn prev_non_trivia_byte(source: &[u8], end: usize) -> Option<u8> {
+	let mut i = end;
+	while i > 0 {
+		let b = source[i - 1];
+		if b.is_ascii_whitespace() {
+			i -= 1;
+		} else {
+			return Some(b);
+		}
+	}
+	None
+}
+
+fn skip_ws_and_comments(source: &[u8], mut i: usize) -> usize {
+	loop {
+		while i < source.len() && source[i].is_ascii_whitespace() {
+			i += 1;
+		}
+		if source.get(i) == Some(&b'/') && source.get(i + 1) == Some(&b'/') {
+			i += 2;
+			while i < source.len() && source[i] != b'\n' {
+				i += 1;
+			}
+			continue;
+		}
+		if source.get(i) == Some(&b'/') && source.get(i + 1) == Some(&b'*') {
+			i += 2;
+			while i + 1 < source.len() && !(source[i] == b'*' && source[i + 1] == b'/') {
+				i += 1;
+			}
+			i = (i + 2).min(source.len());
+			continue;
+		}
+		return i;
+	}
+}
+
+fn match_export_type_star(source: &[u8], export_pos: usize) -> Option<usize> {
+	let type_pos = skip_ws_and_comments(source, export_pos + 6);
+	if !source.get(type_pos..)?.starts_with(b"type") {
+		return None;
+	}
+	if source.get(type_pos + 4).is_some_and(|b| is_ident_byte(*b)) {
+		return None;
+	}
+	let star_pos = skip_ws_and_comments(source, type_pos + 4);
+	if source.get(star_pos) != Some(&b'*') {
+		return None;
+	}
+	let mut next = skip_ws_and_comments(source, star_pos + 1);
+	if source.get(next..).is_some_and(|s| s.starts_with(b"as"))
+		&& !source.get(next + 2).is_some_and(|b| is_ident_byte(*b))
+	{
+		let alias_start = skip_ws_and_comments(source, next + 2);
+		let mut alias_end = alias_start;
+		while alias_end < source.len() && is_ident_byte(source[alias_end]) {
+			alias_end += 1;
+		}
+		if alias_end == alias_start {
+			return None;
+		}
+		next = skip_ws_and_comments(source, alias_end);
+	}
+	if !source.get(next..)?.starts_with(b"from") {
+		return None;
+	}
+	if source.get(next + 4).is_some_and(|b| is_ident_byte(*b)) {
+		return None;
+	}
+	let quote_pos = skip_ws_and_comments(source, next + 4);
+	matches!(source.get(quote_pos), Some(b'\'' | b'"')).then_some(type_pos)
 }
 
 fn uri_uses_jsx(uri: &str) -> bool {

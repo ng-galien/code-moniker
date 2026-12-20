@@ -1,0 +1,55 @@
+# functional:no-oop — No classes, inheritance, mutable `this`, setters, or prototypes
+
+[[lang.where]]
+langs     = ["ts", "tsx"]
+kind      = "module"
+id        = "no-class"
+severity  = "error"
+expr      = "none(ast, kind = 'class_declaration' OR kind = 'abstract_class_declaration' OR kind = 'class')"
+message   = "Avoid `class` declarations and expressions; model data with immutable types and behavior with pure functions."
+rationale = "Classes bundle mutable instance state, implicit `this`, and prototype inheritance. Prefer plain readonly records and discriminated unions with pure functions."
+
+[[lang.where]]
+langs     = ["ts", "tsx"]
+kind      = "module"
+id        = "no-class-extends-or-implements"
+severity  = "error"
+expr      = "none(ast, kind = 'extends_clause' OR kind = 'implements_clause')"
+message   = "Avoid class `extends` and `implements` clauses; prefer structural composition and intersection types."
+rationale = "Implementation inheritance couples behavior across hierarchies and hides overrides. Targets `class_heritage` clauses (`extends_clause` / `implements_clause`), not `interface extends` (`extends_type_clause`) or generic `T extends U` constraints."
+
+[[lang.where]]
+langs     = ["ts", "tsx"]
+kind      = "module"
+id        = "no-this"
+severity  = "error"
+expr      = "none(ast, kind = 'this' AND NOT (parent.kind = 'required_parameter' AND field = 'pattern'))"
+message   = "Avoid `this`; pass all data explicitly as function parameters."
+rationale = "`this` is dynamically bound ambient state whose meaning depends on call-site syntax rather than lexical scope. Allows `function f(this: void)` (`field = 'pattern'`) while still catching `function f(x = this)` (`field = 'value'`) and all value-level `this` references."
+
+[[lang.where]]
+langs     = ["ts", "tsx"]
+kind      = "module"
+id        = "no-super"
+severity  = "error"
+expr      = "none(ast, kind = 'super')"
+message   = "Avoid `super`; compose pure functions explicitly instead of using inheritance."
+rationale = "`super` couples code to an implicit prototype chain and base-class state."
+
+[[lang.where]]
+langs     = ["ts", "tsx"]
+kind      = "module"
+id        = "no-setter-accessor"
+severity  = "error"
+expr      = "none(ast, kind = 'method_definition' AND operator =~ '\\bset\\b')"
+message   = "Avoid `set` property accessors; construct and return a new immutable value instead."
+rationale = "Setter accessors disguise mutating side effects as plain property assignment. Uses the structural `operator` projection to match class and object-literal setters cleanly without colliding with methods named `set(k, v)`."
+
+[[lang.where]]
+langs     = ["ts", "tsx"]
+kind      = "module"
+id        = "no-prototype-access"
+severity  = "error"
+expr      = "none(ast, kind = 'member_expression' AND text =~ '(\\??\\.)\\s*(prototype|__proto__)$')"
+message   = "Avoid `.prototype` and `.__proto__` access; use plain immutable data and pure functions."
+rationale = "Prototype manipulation mutates shared behavior across all instances and defeats static reasoning."

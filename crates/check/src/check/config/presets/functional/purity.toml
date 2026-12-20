@@ -1,0 +1,153 @@
+# functional:purity — Referential transparency, no ambient state, no module mutation
+
+[aliases]
+fp_pur_no_mod_let_var = "none(ast, (kind = 'variable_declaration' OR (kind = 'lexical_declaration' AND operator = 'let')) AND (parent.kind = 'program' OR parent.kind = 'export_statement') AND ancestors !~ '/ambient_declaration(/|$)')"
+fp_pur_no_mod_mutable_container = "none(ast, kind = 'lexical_declaration' AND (parent.kind = 'program' OR parent.kind = 'export_statement') AND text =~ '=\\s*new\\s+(Map|Set|WeakMap|WeakSet)\\b' AND text !~ '^const\\s+[A-Za-z_$][A-Za-z0-9_$]*\\s*:\\s*Readonly(Map|Set)\\b')"
+fp_pur_no_ambient_clock = "none(ast, (kind = 'member_expression' AND parent.kind = 'call_expression' AND text =~ '^(globalThis\\.|window\\.)?(Date\\.now|performance\\.now|process\\.hrtime(\\.bigint)?)$') OR (kind = 'member_expression' AND text =~ '^(globalThis\\.|window\\.)?performance\\.timeOrigin$') OR (kind = 'call_expression' AND text =~ '^(globalThis\\.|window\\.)?Date\\s*\\(') OR (kind = 'new_expression' AND text =~ '^new\\s+(globalThis\\.|window\\.)?Date\\s*(\\(\\s*\\))?$'))"
+fp_pur_no_rng = "none(ast, kind = 'member_expression' AND parent.kind = 'call_expression' AND text =~ '^(globalThis\\.|window\\.)?(Math\\.random|crypto\\.(randomUUID|getRandomValues))$')"
+fp_pur_no_process_env = "none(ast, kind = 'member_expression' AND text =~ '^((globalThis\\.)?process\\.(env|argv|cwd|chdir|exit|pid|platform|stdin|stdout|stderr|nextTick)|import\\.meta\\.env)\\b')"
+fp_pur_no_global_obj = "none(ast, kind = 'identifier' AND text = 'globalThis')"
+fp_pur_no_window_obj = "none(ast, kind = 'identifier' AND text = 'window' AND parent.kind != 'required_parameter' AND parent.kind != 'optional_parameter' AND parent.kind != 'shorthand_property_identifier_pattern')"
+fp_pur_no_web_storage = "none(ast, (kind = 'identifier' AND (text = 'localStorage' OR text = 'sessionStorage' OR text = 'indexedDB')) OR (kind = 'member_expression' AND text =~ '^(globalThis|window)\\.(localStorage|sessionStorage|indexedDB)$'))"
+fp_pur_no_console = "none(ast, kind = 'member_expression' AND text =~ '^(globalThis\\.|window\\.)?console\\.[A-Za-z_]')"
+fp_pur_no_fetch = "none(ast, kind = 'call_expression' AND text =~ '^(globalThis\\.|window\\.)?fetch\\s*\\(')"
+fp_pur_no_timers = "none(ast, kind = 'call_expression' AND text =~ '^(globalThis\\.|window\\.)?(setTimeout|setInterval|setImmediate|queueMicrotask|requestAnimationFrame|requestIdleCallback|clearTimeout|clearInterval|clearImmediate|cancelAnimationFrame)\\s*\\(')"
+
+[[lang.where]]
+langs     = ["ts", "tsx"]
+kind      = "module"
+id        = "no-module-level-let-or-var"
+severity  = "error"
+expr      = "$fp_pur_no_mod_let_var"
+message   = "Avoid module-level mutable bindings (`let` / `var`); keep modules stateless and pass state explicitly."
+rationale = "Module-scoped mutable variables create hidden global state shared across calls, tests, and concurrent requests. Ambient declarations are excluded."
+
+[[lang.where]]
+langs     = ["ts", "tsx"]
+kind      = "module"
+id        = "no-module-level-mutable-container"
+severity  = "warn"
+expr      = "$fp_pur_no_mod_mutable_container"
+message   = "Avoid module-level mutable `Map`/`Set`/`WeakMap`/`WeakSet` state; type lookup tables as `ReadonlyMap`/`ReadonlySet` or pass state explicitly."
+rationale = "A `const` binding still allows mutation of the referenced collection. Heuristic calibrated to `warn` because `ReadonlyMap`/`ReadonlySet` annotation detection is syntactic."
+
+[[ts.module.where]]
+id        = "no-ambient-clock"
+severity  = "error"
+expr      = "$fp_pur_no_ambient_clock"
+message   = "Avoid reading the ambient system clock (`Date.now()`, `new Date()`, `Date()`, `performance.now()`, `performance.timeOrigin`, `process.hrtime()`); accept time or a clock function as an explicit parameter."
+rationale = "Clock reads are non-deterministic and break referential transparency, caching, and deterministic tests."
+
+[[tsx.module.where]]
+id        = "no-ambient-clock"
+severity  = "warn"
+expr      = "$fp_pur_no_ambient_clock"
+message   = "Avoid reading the ambient system clock directly in TSX; pass timestamps or a clock function in from the shell boundary."
+rationale = "Clock reads break deterministic rendering. Calibrated to `warn` in TSX because event handlers occasionally record timestamps."
+
+[[ts.module.where]]
+id        = "no-non-deterministic-random"
+severity  = "error"
+expr      = "$fp_pur_no_rng"
+message   = "Avoid non-deterministic RNG/UUID calls (`Math.random()`, `crypto.randomUUID()`, `crypto.getRandomValues()`); inject a seed, generator, or generated ID as a parameter."
+rationale = "Implicit randomness breaks referential transparency and prevents reproducible tests and replay."
+
+[[tsx.module.where]]
+id        = "no-non-deterministic-random"
+severity  = "warn"
+expr      = "$fp_pur_no_rng"
+message   = "Avoid non-deterministic RNG/UUID calls directly in TSX; generate IDs in the shell or inject a generator."
+rationale = "Implicit randomness breaks deterministic rendering and hydration consistency. Calibrated to `warn` in TSX for event-handler ID generation."
+
+[[ts.module.where]]
+id        = "no-process-ambient-access"
+severity  = "error"
+expr      = "$fp_pur_no_process_env"
+message   = "Avoid reading ambient runtime state (`process.env`, `process.argv`, `process.cwd`, `import.meta.env`, etc.); parse configuration at the imperative shell and pass typed values in."
+rationale = "Reading process or build-time ambient globals creates hidden inputs and couples pure logic to runtime environment setup."
+
+[[tsx.module.where]]
+id        = "no-process-ambient-access"
+severity  = "warn"
+expr      = "$fp_pur_no_process_env"
+message   = "Avoid reading ambient environment globals (`process.env`, `import.meta.env`) directly in components; inject typed configuration as props or context."
+rationale = "Reading ambient environment state couples UI components to runtime configuration. Calibrated to `warn` in TSX."
+
+[[ts.module.where]]
+id        = "no-global-object-access"
+severity  = "error"
+expr      = "$fp_pur_no_global_obj"
+message   = "Avoid accessing `globalThis` in pure modules; inject required capabilities explicitly."
+rationale = "Global namespace access introduces implicit ambient dependencies and breaks test isolation. Split from `no-window-global-access` so `window` domain parameters never trigger hard errors."
+
+[[tsx.module.where]]
+id        = "no-global-object-access"
+severity  = "warn"
+expr      = "$fp_pur_no_global_obj"
+message   = "Avoid accessing `globalThis` outside effects or browser-shell hooks."
+rationale = "Direct global access complicates SSR and testing. Calibrated to `warn` in TSX because browser UI components occasionally interact with global capabilities inside effects/handlers."
+
+[[lang.where]]
+langs     = ["ts", "tsx"]
+kind      = "module"
+id        = "no-window-global-access"
+severity  = "warn"
+expr      = "$fp_pur_no_window_obj"
+message   = "Possible ambient `window` global access; inject browser capabilities explicitly (ignore local domain parameters named `window`)."
+rationale = "Direct `window` access breaks purity and SSR. Heuristic calibrated to `warn` because `window` is a common domain parameter name (e.g. sliding time window) and the AST DSL lacks lexical scope resolution. Parameter/destructuring binding sites are skipped, though body reads of a shadowed `window` parameter still match."
+
+[[ts.module.where]]
+id        = "no-web-storage-access"
+severity  = "error"
+expr      = "$fp_pur_no_web_storage"
+message   = "Avoid direct `localStorage`, `sessionStorage`, or `indexedDB` access; isolate persistence behind an imperative shell port."
+rationale = "Browser storage is mutable, synchronous (for Web Storage), ambient I/O that breaks referential transparency."
+
+[[tsx.module.where]]
+id        = "no-web-storage-access"
+severity  = "warn"
+expr      = "$fp_pur_no_web_storage"
+message   = "Avoid direct `localStorage`, `sessionStorage`, or `indexedDB` access in components; isolate persistence in an imperative shell hook or adapter."
+rationale = "Browser storage is ambient mutable I/O. Calibrated to `warn` in TSX."
+
+[[ts.module.where]]
+id        = "no-console-io"
+severity  = "error"
+expr      = "$fp_pur_no_console"
+message   = "Avoid `console.*` calls in pure modules; return structured data or emit logs from the imperative shell."
+rationale = "Console output is an observable side effect that breaks purity and clutters production telemetry."
+
+[[tsx.module.where]]
+id        = "no-console-io"
+severity  = "warn"
+expr      = "$fp_pur_no_console"
+message   = "Avoid `console.*` calls in TSX components; return structured diagnostics or delegate logging to the shell."
+rationale = "Console output is an observable side effect. Calibrated to `warn` in TSX."
+
+[[ts.module.where]]
+id        = "no-fetch-call"
+severity  = "error"
+expr      = "$fp_pur_no_fetch"
+message   = "Avoid calling `fetch()` in pure modules; perform network I/O in the imperative shell and pass data in."
+rationale = "Network requests are non-deterministic, fallible side effects. Complements `modern-web:perf`'s `no-unbounded-fetch`, which guards `fetch()` calls in shell code."
+
+[[tsx.module.where]]
+id        = "no-fetch-call"
+severity  = "warn"
+expr      = "$fp_pur_no_fetch"
+message   = "Avoid calling `fetch()` directly in TSX components; move network I/O to an imperative shell adapter or data hook."
+rationale = "Network requests are non-deterministic I/O effects. Calibrated to `warn` in TSX for thin client wrappers."
+
+[[ts.module.where]]
+id        = "no-timer-side-effects"
+severity  = "error"
+expr      = "$fp_pur_no_timers"
+message   = "Avoid scheduling timers or animation callbacks in pure modules; lift scheduling into the imperative shell."
+rationale = "Timer APIs introduce asynchronous side effects, ambient clock coupling, and resource lifetimes outside pure evaluation."
+
+[[tsx.module.where]]
+id        = "no-timer-side-effects"
+severity  = "warn"
+expr      = "$fp_pur_no_timers"
+message   = "Avoid scheduling timers directly in TSX render code; isolate timer lifecycles in dedicated effect hooks or shell modules."
+rationale = "Timer APIs create async side effects and cleanup obligations. Calibrated to `warn` in TSX."

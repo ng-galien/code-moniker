@@ -38,6 +38,8 @@ A rule is anchored to a **scope** by its TOML path:
 | `[[workspace.symbol.where]]`        | Active workspace symbol | bitmap inventory for the current index generation |
 | `[[workspace.group.where]]`         | Stable symbol group | bitmap buckets built from the workspace inventory |
 | `[[workspace.path]]`                | Source/target symbol sets | bounded paths in the resolved workspace graph |
+| `[[workspace.cycle]]`               | Directed dependency graph | `O(V + E)` Tarjan SCC cycle detection with shortest elementary cycle witnesses |
+| `[[lang.where]]`                    | Multi-language expansion | expands into `[[<lang>.<kind>.where]]`, `[[<lang>.shape.<shape>.where]]`, or `[[<lang>.refs.where]]` for each listed `langs` entry |
 
 Top-level `[[refs.where]]` is the natural home for architectural invariants
 that hold across languages ("the domain layer does not depend on
@@ -575,6 +577,10 @@ syntax node:
 | `kind` | grammar-specific named node kind |
 | `text` | exact source slice covered by the node |
 | `parent.kind` | nearest named parent kind |
+| `operator` | exact `operator` field slice when present (`==`, `!=`, `delete`, `+`, `++`, `+=`), else direct unnamed keyword token(s) (`let`, `const`, `var`, `get`, `set`, `readonly`, `async`, `static`, `abstract`, `declare`, or `type` on import/export nodes), space-joined when multiple, else `""` |
+| `field` | Tree-sitter field name in the parent node (e.g. `pattern`, `value`, `return_type`), else `""` |
+| `ancestors` | `/`-prefixed path of named ancestor kinds from document root down to nearest named parent |
+| `children` | `,`-joined direct named non-extra children (comments skipped), formatted `<field>:<kind>` when fielded or `<kind>` otherwise |
 | `start_byte` / `end_byte` | zero-based half-open source byte range |
 | `start_line` / `end_line` | one-based inclusive source lines |
 | `lines` | inclusive line count |
@@ -977,13 +983,15 @@ rationale = "..."                          # optional; rules-show metadata
 [[workspace.symbol.where]]                 # symbol-scoped, full inventory
 [[workspace.group.where]]                  # grouped full-inventory symbols
 [[workspace.path]]                         # bounded source -> target paths, optionally via a mandatory boundary
+[[workspace.cycle]]                        # Tarjan SCC cycle detection (module or symbol scope)
+[[lang.where]]                             # multi-language expansion via `langs = [...]` + one of `kind`, `shape`, or `refs = true`
 
 [<lang>.<kind>]
 require_doc_comment = "public"             # spatial rule, outside `where`
 ```
 
 Merge: with `--default-rules on`, embedded defaults load first, followed by
-any opted-in built-in presets (`presets = ["modern-web"]` in
+any opted-in built-in presets (`presets = ["modern-web"]`, `presets = ["functional"]` in
 `.code-moniker.toml` or `--preset <NAME>` on the CLI; see
 `code-moniker rules presets`). User TOML then merges on top by rule id
 (replace in place) or appends new rules. `require_doc_comment`
@@ -1079,9 +1087,22 @@ cross-file inventory, structural predicates over resolved symbols and
 references, direct linked-reference counts, and bounded transitive path
 constraints without changing local-rule behavior.
 
-The workspace DSL does not yet expose SCC/cycle rules, dataflow, taint,
+The workspace DSL does not yet expose dataflow, taint,
 resource-acquisition semantics, historical co-change, or unbounded transitive
 closure. Path rules are intentionally bounded and confidence-aware.
+`[[workspace.cycle]]` detects circular dependencies via iterative `O(V + E)`
+Tarjan SCC extraction with deterministic shortest elementary cycle witnesses
+(`{cycle}`, `{length}`, `{scope}`), supporting `scope = "module"` (default;
+relations `["imports_module", "imports_symbol", "reexports"]`) or `"symbol"`
+(relations `["calls", "method_call"]`), optional T1 `members`, `allow_self`,
+`min_coverage`, `max_cycles` (default `32`), and `require_non_empty`.
+
+### TypeScript / TSX / JSON extraction guarantees
+
+- **TS 5.0 `export type *`** (`export type * from '...'` and `export type * as ns from '...'`): byte-length-preserving parse fallback masks only `type` on parse error so AST rules stay error-free and `reexports` refs still emit with unchanged byte offsets.
+- **JSONC trailing commas**: byte-length-preserving parse fallback masks valid trailing commas before `}` or `]` on parse error while leaving malformed JSON (`{,}`, `[,]`) in error state; comments (`//`, `/* */`) are accepted natively.
+- **TS `namespace` & merged `interface`**: `internal_module` emits `kind = "namespace"` defs (`public` if exported, `module` otherwise; dotted `namespace A.B` emits `namespace:A.B`). Repeated `interface Foo` declarations in the same scope emit `interface:Foo`, `interface:Foo~2`, `interface:Foo~3`.
+- **TS `signature`**: callables emit `[const|let|var ] [async ] [get|set ] [* ] (<slots>)[: <NormalizedReturnType>]` (falling back to `variable_declarator` type annotations on typed arrows); top-level bindings emit `<const|let|var>[: <NormalizedType>]`; fields emit `[readonly][: <NormalizedType>]`.
 
 ### Signatures and ordered prefixes
 

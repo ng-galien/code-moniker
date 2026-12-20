@@ -1,0 +1,135 @@
+# functional:functions — Total function discipline, signatures, and complexity budgets
+
+[aliases]
+fp_fn_is_shell_def = "uri ~ '**/*:/^(shell|infra|infrastructure|adapters|adapter|io|boundary|cli|entrypoints?)$/**' OR uri ~ '**/module:/\\.(shell|adapter|boundary|io)$/'"
+fp_fn_is_callback = "name =~ '^__cb_[0-9]+_[0-9]+$'"
+fp_fn_is_setter = "signature =~ '^set\\s'"
+fp_fn_has_return_type = "signature =~ '\\):\\s+\\S'"
+fp_fn_no_void_return = "none(ast, kind = 'predefined_type' AND text = 'void' AND parent.kind = 'type_annotation' AND ancestors !~ '/required_parameter/type_annotation$')"
+fp_fn_no_promise_void = "none(ast, kind = 'predefined_type' AND text = 'void' AND parent.kind = 'type_arguments')"
+fp_fn_max_branches = "count(ast, kind = 'if_statement' OR kind = 'switch_case' OR kind = 'ternary_expression' OR kind = 'catch_clause') <= 6"
+fp_fn_no_nested_ternary = "none(ast, kind = 'ternary_expression' AND parent.kind = 'ternary_expression')"
+fp_fn_no_arguments_object = "none(ast, kind = 'identifier' AND text = 'arguments' AND parent.kind != 'property_signature')"
+fp_fn_no_mutable_default_param = "none(ast, (kind = 'required_parameter' OR kind = 'optional_parameter' OR kind = 'assignment_pattern') AND text =~ '=\\s*(\\[|\\{|new\\s+(Map|Set|WeakMap|WeakSet|Date|Array|RegExp)\\b)')"
+
+[[lang.where]]
+langs     = ["ts", "tsx"]
+kind      = "function"
+id        = "explicit-return-type"
+severity  = "error"
+expr      = "$fp_fn_is_callback OR $fp_fn_has_return_type"
+message   = "Add an explicit return type annotation to function `{name}`."
+rationale = "Explicit return types lock module contracts and prevent accidental return-type widening or `any` leakage. Uses the extracted structural `signature` (handles arbitrary parameter paren depth, arrow functions, and typed variable annotations)."
+
+[[lang.where]]
+langs     = ["ts", "tsx"]
+kind      = "method"
+id        = "explicit-return-type"
+severity  = "error"
+expr      = "$fp_fn_is_setter OR $fp_fn_has_return_type"
+message   = "Add an explicit return type annotation to method `{name}`."
+rationale = "Explicit return types lock callable contracts and prevent accidental widening. Setters (`set (...)`) are excluded."
+
+[[ts.module.where]]
+id        = "no-void-return-in-pure"
+severity  = "error"
+expr      = "NOT $fp_fn_is_shell_def => $fp_fn_no_void_return"
+message   = "Pure module uses a `: void` type annotation; return a computed value or isolate the side effect in a shell module."
+rationale = "A pure total function returning `void` can only act through side effects or do nothing."
+
+[[tsx.module.where]]
+id        = "no-void-return-in-pure"
+severity  = "warn"
+expr      = "NOT $fp_fn_is_shell_def => $fp_fn_no_void_return"
+message   = "Prefer pure value-returning functions over `: void` outside event-handler boundaries."
+rationale = "A pure function returning `void` implies side effects; kept as a warning in TSX for UI callbacks."
+
+[[lang.where]]
+langs     = ["ts", "tsx"]
+kind      = "module"
+id        = "no-promise-void-in-pure"
+severity  = "warn"
+expr      = "NOT $fp_fn_is_shell_def => $fp_fn_no_promise_void"
+message   = "Avoid `Promise<void>` in pure modules; return `Promise<Result<T, E>>` or move the effect to a shell adapter."
+rationale = "`Promise<void>` signals an untracked asynchronous side effect without an explicit output value."
+
+[[lang.where]]
+langs     = ["ts", "tsx"]
+kind      = "function"
+id        = "max-params"
+severity  = "warn"
+expr      = "$fp_fn_is_callback OR count(param) <= 3"
+message   = "Function `{name}` has {count} extracted parameters (limit {limit}); pass a single typed record parameter or curry."
+rationale = "Small parameter lists reduce positional argument errors; note that destructured object fields currently count individually."
+
+[[lang.where]]
+langs     = ["ts", "tsx"]
+kind      = "method"
+id        = "max-params"
+severity  = "warn"
+expr      = "count(param) <= 3"
+message   = "Method `{name}` has {count} extracted parameters (limit {limit}); pass a single typed record parameter or curry."
+rationale = "Small parameter lists reduce positional argument errors; note that destructured object fields currently count individually."
+
+[[lang.where]]
+langs     = ["ts", "tsx"]
+kind      = "function"
+id        = "max-function-lines"
+severity  = "warn"
+expr      = "$fp_fn_is_callback OR lines <= 40"
+message   = "Function `{name}` spans {lines} lines (limit {limit}); decompose into smaller pure transformations."
+rationale = "Short total functions are easier to reason about, test exhaustively, and review safely."
+
+[[lang.where]]
+langs     = ["ts", "tsx"]
+kind      = "method"
+id        = "max-function-lines"
+severity  = "warn"
+expr      = "lines <= 40"
+message   = "Method `{name}` spans {lines} lines (limit {limit}); decompose into smaller pure transformations."
+rationale = "Short total functions are easier to reason about, test exhaustively, and review safely."
+
+[[lang.where]]
+langs     = ["ts", "tsx"]
+kind      = "function"
+id        = "max-branches"
+severity  = "warn"
+expr      = "$fp_fn_is_callback OR $fp_fn_max_branches"
+message   = "Function `{name}` has too many branching nodes (limit 6); split cases into focused pure helpers or table lookups."
+rationale = "Bounded branching keeps every execution path straightforward to verify and test."
+
+[[lang.where]]
+langs     = ["ts", "tsx"]
+kind      = "method"
+id        = "max-branches"
+severity  = "warn"
+expr      = "$fp_fn_max_branches"
+message   = "Method `{name}` has too many branching nodes (limit 6); split cases into focused pure helpers or table lookups."
+rationale = "Bounded branching keeps every execution path straightforward to verify and test."
+
+[[lang.where]]
+langs     = ["ts", "tsx"]
+kind      = "module"
+id        = "no-nested-ternary"
+severity  = "warn"
+expr      = "$fp_fn_no_nested_ternary"
+message   = "Avoid nested ternary expressions; extract a named helper or use a discriminated lookup table."
+rationale = "Nested ternaries obscure branch exhaustiveness and readability."
+
+[[lang.where]]
+langs     = ["ts", "tsx"]
+kind      = "module"
+id        = "no-arguments-object"
+severity  = "error"
+expr      = "$fp_fn_no_arguments_object"
+message   = "Replace the `arguments` object with typed rest parameters (`...args: readonly T[]`)."
+rationale = "`arguments` is untyped, unavailable in arrow functions, and incompatible with strict signatures."
+
+[[lang.where]]
+langs     = ["ts", "tsx"]
+kind      = "module"
+id        = "no-mutable-default-param"
+severity  = "error"
+expr      = "$fp_fn_no_mutable_default_param"
+message   = "Avoid allocating mutable default parameter values (`[]`, `{}`, `new Map()`, etc.); reuse a shared frozen constant."
+rationale = "Inline mutable defaults invite accidental mutation and allocate fresh containers on every call."

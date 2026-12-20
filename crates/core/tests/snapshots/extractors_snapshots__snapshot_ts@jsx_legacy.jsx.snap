@@ -42,7 +42,7 @@ input_file: crates/core/tests/fixtures/extractors/ts/jsx_legacy.jsx
         256,
         434
       ],
-      "signature": "",
+      "signature": "()",
       "visibility": "module"
     },
     {

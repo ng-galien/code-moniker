@@ -19,8 +19,9 @@ use super::canonicalize::{
 	anonymous_callback_name, append_module_segments, callable_param_slots, strip_known_extension,
 };
 use super::defs::{
-	CallableEntry, callable_metadata, collect_callable_table, collect_export_ranges,
-	collect_type_table, function_decl_info, namespace_for_kind, visibility_attr,
+	CallableEntry, binding_signature, callable_metadata, callable_signature,
+	collect_callable_table, collect_type_table, field_signature, function_decl_info,
+	namespace_for_kind, variable_decl_keyword, visibility_attr,
 };
 use super::module_loads::{
 	ModuleLoads, import_call_specifier, literal_specifier, require_call_specifier,
@@ -1373,6 +1374,7 @@ impl<'a, 'src_lang> TsClassifier<'a, 'src_lang> {
 				self.discover.bind_local_type_declaration(node, scope);
 				Some(classify_interface(self.discover, node, scope, source))
 			}
+			"internal_module" => Some(classify_namespace(self.discover, node, scope, source)),
 			"enum_declaration" => {
 				self.discover.bind_local_type_declaration(node, scope);
 				Some(classify_enum(self.discover, node, scope, source))
@@ -1532,7 +1534,7 @@ pub(super) struct TsDiscover<'src> {
 	pub(super) source_bytes: &'src [u8],
 	pub(super) deep: bool,
 	pub(super) presets: &'src super::super::Presets,
-	pub(super) export_ranges: Vec<(u32, u32)>,
+	interface_occurrences: RefCell<HashMap<Moniker, usize>>,
 	scopes: TsScopes,
 	imports: TsImports,
 	pub(super) type_table: HashMap<Vec<u8>, Moniker>,
@@ -1843,7 +1845,6 @@ impl<'a> TsDiscover<'a> {
 		root: Node<'_>,
 	) -> DiscoveredTsFile {
 		let source_bytes = source.as_bytes();
-		let export_ranges = collect_export_ranges(root);
 		let mut callable_table: HashMap<(Moniker, Vec<u8>), CallableEntry> = HashMap::new();
 		collect_callable_table(root, source_bytes, &module, &mut callable_table);
 		let mut type_table: HashMap<Vec<u8>, Moniker> = HashMap::new();
@@ -1862,7 +1863,7 @@ impl<'a> TsDiscover<'a> {
 			source_bytes,
 			deep,
 			presets,
-			export_ranges,
+			interface_occurrences: RefCell::new(HashMap::new()),
 			scopes: TsScopes::default(),
 			imports: TsImports::default(),
 			type_table,
@@ -2101,9 +2102,23 @@ fn classify_interface<'src, 'src_lang>(
 		return NodeShape::Recurse;
 	};
 	let name = node_slice(name_node, source);
-	let moniker = extend_segment(scope, kinds::INTERFACE, name);
-	if is_callable_scope(scope, &discover.module) {
-		discover.scopes.bind_local(name, moniker.clone());
+	let base_moniker = extend_segment(scope, kinds::INTERFACE, name);
+	let occurrence = {
+		let mut counts = discover.interface_occurrences.borrow_mut();
+		let count = counts.entry(base_moniker.clone()).or_insert(0);
+		*count += 1;
+		*count
+	};
+	let moniker = if occurrence == 1 {
+		base_moniker.clone()
+	} else {
+		let mut suffixed = name.to_vec();
+		suffixed.push(b'~');
+		suffixed.extend_from_slice(occurrence.to_string().as_bytes());
+		extend_segment(scope, kinds::INTERFACE, &suffixed)
+	};
+	if occurrence == 1 && is_callable_scope(scope, &discover.module) {
+		discover.scopes.bind_local(name, base_moniker);
 	}
 
 	let mut annotated_by: Vec<RefSpec> = Vec::new();
@@ -2122,6 +2137,28 @@ fn classify_interface<'src, 'src_lang>(
 		body: node.child_by_field_name("body"),
 		position: node_position(node),
 		annotated_by,
+	})
+}
+
+fn classify_namespace<'src, 'src_lang>(
+	discover: &TsDiscover<'src_lang>,
+	node: Node<'src>,
+	scope: &Moniker,
+	source: &'src [u8],
+) -> NodeShape<'src> {
+	let Some(name_node) = node.child_by_field_name("name") else {
+		return NodeShape::Recurse;
+	};
+	let name = node_slice(name_node, source);
+	let moniker = extend_segment(scope, kinds::NAMESPACE, name);
+	NodeShape::Symbol(Symbol {
+		moniker,
+		kind: kinds::NAMESPACE,
+		visibility: discover.module_visibility(node),
+		signature: None,
+		body: node.child_by_field_name("body"),
+		position: node_position(node),
+		annotated_by: Vec::new(),
 	})
 }
 
@@ -2234,7 +2271,7 @@ fn classify_field<'src, 'src_lang>(
 		moniker,
 		kind: kinds::FIELD,
 		visibility: class_member_visibility(node, source),
-		signature: None,
+		signature: Some(field_signature(node, source)),
 		body: None,
 		position: node_position(node),
 		annotated_by: Vec::new(),
@@ -2462,8 +2499,15 @@ fn emit_assigned_function<'src_lang>(
 ) {
 	let slots = callable_param_slots(value, discover.source_bytes);
 	let moniker = extend_callable_slots(scope, kinds::FUNCTION, name, &slots);
+	let sig = callable_signature(
+		value,
+		variable_decl_keyword(decl),
+		decl.child_by_field_name("type"),
+		discover.source_bytes,
+	);
 	let attrs = crate::core::code_graph::DefAttrs {
 		visibility,
+		signature: &sig,
 		..crate::core::code_graph::DefAttrs::default()
 	};
 	let _ = graph.add_def_attrs(
@@ -2510,8 +2554,18 @@ fn emit_variable_binding<'src_lang>(
 		return;
 	}
 	let moniker = extend_segment(scope, binding.kind, name);
+	let sig = if binding.kind == kinds::CONST {
+		binding_signature(
+			variable_decl_keyword(decl),
+			decl.child_by_field_name("type"),
+			discover.source_bytes,
+		)
+	} else {
+		Vec::new()
+	};
 	let attrs = crate::core::code_graph::DefAttrs {
 		visibility: binding.visibility,
+		signature: &sig,
 		..crate::core::code_graph::DefAttrs::default()
 	};
 	let _ = graph.add_def_attrs(
@@ -3173,11 +3227,12 @@ impl<'src_lang> TsDiscover<'src_lang> {
 			self.scopes.hoist_type_names(body, self.source_bytes);
 		}
 
+		let sig = callable_signature(callable_node, None, None, self.source_bytes);
 		NodeShape::Symbol(Symbol {
 			moniker,
 			kind,
 			visibility,
-			signature: None,
+			signature: Some(sig),
 			body,
 			position: node_position(anchor_node),
 			annotated_by: Vec::new(),
@@ -3194,12 +3249,21 @@ impl<'src_lang> TsDiscover<'src_lang> {
 	}
 
 	fn module_visibility(&self, node: Node<'_>) -> &'static [u8] {
-		let start = node.start_byte() as u32;
-		if self
-			.export_ranges
-			.iter()
-			.any(|(a, b)| *a <= start && start < *b)
-		{
+		let decl = if node.kind() == "variable_declarator" {
+			node.parent().unwrap_or(node)
+		} else {
+			node
+		};
+		let Some(mut parent) = decl.parent() else {
+			return kinds::VIS_MODULE;
+		};
+		if parent.kind() == "ambient_declaration" {
+			let Some(grandparent) = parent.parent() else {
+				return kinds::VIS_MODULE;
+			};
+			parent = grandparent;
+		}
+		if parent.kind() == "export_statement" {
 			kinds::VIS_PUBLIC
 		} else {
 			kinds::VIS_MODULE

@@ -1,0 +1,46 @@
+# functional:ultra-strict — Opt-in maximalist FP rules (default_enabled = false)
+
+[[lang.where]]
+langs     = ["ts", "tsx"]
+kind      = "module"
+id        = "no-new-expression"
+severity  = "warn"
+expr      = "none(ast, kind = 'new_expression')"
+message   = "Avoid `new` expressions; prefer pure factory functions and plain immutable records."
+rationale = "Opt-in `ultra-strict` rule: constructor calls instantiate classes, often allocate mutable objects, and can throw. Note tension with `modern-web:js` recommendations such as `new URLSearchParams()` and `new Event()`."
+
+[[lang.where]]
+langs     = ["ts", "tsx"]
+kind      = "module"
+id        = "no-mutable-tuple-type"
+severity  = "warn"
+expr      = "none(ast, kind = 'tuple_type' AND parent.kind != 'readonly_type')"
+message   = "Mark tuple types `readonly` (`readonly [A, B]`) to prevent positional index mutation."
+rationale = "Opt-in `ultra-strict` rule: mutable tuple types allow `pair[0] = value` in TypeScript. Calibrated to `warn` because some type-level conditional helpers omit `readonly`."
+
+[[lang.where]]
+langs     = ["ts", "tsx"]
+kind      = "module"
+id        = "require-readonly-type-literal-properties"
+severity  = "warn"
+expr      = "none(ast, kind = 'property_signature' AND parent.kind = 'object_type' AND text !~ '^readonly\\b')"
+message   = "Mark inline object type properties `readonly`."
+rationale = "Opt-in `ultra-strict` rule: enforces explicit `readonly` on every object-type literal member. Heuristic caveat: also flags properties inside `Readonly<{ ... }>` because the AST DSL cannot inspect enclosing `type_arguments` owners."
+
+[[lang.where]]
+langs     = ["ts", "tsx"]
+kind      = "module"
+id        = "no-interface"
+severity  = "error"
+expr      = "none(ast, kind = 'interface_declaration')"
+message   = "Replace `interface` with a closed `type` alias."
+rationale = "TypeScript interfaces are open to declaration merging across files, whereas `type` aliases are closed."
+
+[[lang.where]]
+langs     = ["ts", "tsx"]
+kind      = "module"
+id        = "no-switch-statement"
+severity  = "error"
+expr      = "none(ast, kind = 'switch_statement')"
+message   = "Replace `switch` with a record lookup table (`Record<Tag, ...>`) or an exhaustive `match()` expression."
+rationale = "Expression-oriented dispatch avoids fallthrough, missing `break`, and statement-oriented control flow."

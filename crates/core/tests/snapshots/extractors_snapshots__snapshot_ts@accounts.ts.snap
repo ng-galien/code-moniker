@@ -29,7 +29,7 @@ input_file: crates/core/tests/fixtures/extractors/ts/accounts.ts
         656,
         791
       ],
-      "signature": "",
+      "signature": "const",
       "visibility": "module"
     },
     {
@@ -94,7 +94,7 @@ input_file: crates/core/tests/fixtures/extractors/ts/accounts.ts
         969,
         1096
       ],
-      "signature": "",
+      "signature": "(fields:Record<string,string>)",
       "visibility": "public"
     },
     {
@@ -120,7 +120,7 @@ input_file: crates/core/tests/fixtures/extractors/ts/accounts.ts
         1132,
         1180
       ],
-      "signature": "",
+      "signature": "(input:CreateUserInput): Promise<UserRow>",
       "visibility": "public"
     },
     {
@@ -133,7 +133,7 @@ input_file: crates/core/tests/fixtures/extractors/ts/accounts.ts
         1183,
         1228
       ],
-      "signature": "",
+      "signature": "(id:string): Promise<UserRow | null>",
       "visibility": "public"
     },
     {
@@ -146,7 +146,7 @@ input_file: crates/core/tests/fixtures/extractors/ts/accounts.ts
         1231,
         1275
       ],
-      "signature": "",
+      "signature": "(tag:string): AsyncIterable<UserRow>",
       "visibility": "public"
     },
     {
@@ -185,7 +185,7 @@ input_file: crates/core/tests/fixtures/extractors/ts/accounts.ts
         1388,
         1441
       ],
-      "signature": "",
+      "signature": "(service:UserService)",
       "visibility": "public"
     },
     {
@@ -211,7 +211,7 @@ input_file: crates/core/tests/fixtures/extractors/ts/accounts.ts
         1464,
         2045
       ],
-      "signature": "",
+      "signature": "async (req:Request,res:Response,next:NextFunction): Promise<void>",
       "visibility": "public"
     },
     {
@@ -250,7 +250,7 @@ input_file: crates/core/tests/fixtures/extractors/ts/accounts.ts
         2071,
         2427
       ],
-      "signature": "",
+      "signature": "async (req:Request,res:Response,next:NextFunction): Promise<void>",
       "visibility": "public"
     },
     {
@@ -276,7 +276,7 @@ input_file: crates/core/tests/fixtures/extractors/ts/accounts.ts
         2501,
         2727
       ],
-      "signature": "",
+      "signature": "async (req:Request,res:Response): Promise<void>",
       "visibility": "public"
     },
     {
@@ -302,7 +302,7 @@ input_file: crates/core/tests/fixtures/extractors/ts/accounts.ts
         2884,
         3582
       ],
-      "signature": "",
+      "signature": "(repo:UserRepository): UserService",
       "visibility": "public"
     },
     {
@@ -315,7 +315,7 @@ input_file: crates/core/tests/fixtures/extractors/ts/accounts.ts
         2955,
         3318
       ],
-      "signature": "",
+      "signature": "async (input)",
       "visibility": "public"
     },
     {
@@ -341,7 +341,7 @@ input_file: crates/core/tests/fixtures/extractors/ts/accounts.ts
         3322,
         3375
       ],
-      "signature": "",
+      "signature": "async (id)",
       "visibility": "public"
     },
     {
@@ -354,7 +354,7 @@ input_file: crates/core/tests/fixtures/extractors/ts/accounts.ts
         3379,
         3575
       ],
-      "signature": "",
+      "signature": "async * (tag)",
       "visibility": "public"
     },
     {
@@ -393,7 +393,7 @@ input_file: crates/core/tests/fixtures/extractors/ts/accounts.ts
         3737,
         3884
       ],
-      "signature": "",
+      "signature": "(email:string): string",
       "visibility": "module"
     }
   ],

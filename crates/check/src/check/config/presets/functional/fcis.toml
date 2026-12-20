@@ -1,0 +1,254 @@
+# functional:fcis — Functional Core / Imperative Shell (FCIS), full DAG cycle
+# detection, barrel hygiene, and module structure invariants.
+#
+# Directory conventions assumed by default (override aliases or rules in
+# `.code-moniker.toml` to match your repository layout):
+#   - Pure core:        dir:/^(domain|core|model|pure)$/
+#   - Imperative shell: dir:/^(infra|infrastructure|adapters?|shell|io|http|db|database|cli|effects?|runtime|drivers?|persistence|repositories)$/
+#   - Entrypoints:      dir:/^(entrypoints?|routes?|controllers?|handlers?|usecases?|application)$/
+#   - Boundaries (via): dir:/^(shell|adapters?|boundary|boundaries)$/
+#   - Low-level infra:  dir:/^(infra|infrastructure|db|database|io|persistence|drivers?)$/
+#
+# Test files (`srcset:test`, `__tests__/`, `tests/`, `test/`, `spec/`, `*.test.*`,
+# `*.spec.*`) are excluded from pure-core and module-size guardrails.
+
+[aliases]
+fcis_src_core = """
+  source ~ '**/dir:/^(domain|core|model|pure)$/**'
+  AND NOT source ~ '**/dir:/^(infra|infrastructure|adapters?|shell|io|http|db|database|cli|effects?|runtime|drivers?|persistence|repositories|__tests__|tests?|spec)$/**'
+  AND NOT source ~ '**/module:/\\.(test|spec)$/'
+  AND source.srcset != 'test'
+"""
+
+fcis_tgt_shell = """
+  target ~ '**/dir:/^(infra|infrastructure|adapters?|shell|io|http|db|database|cli|effects?|runtime|drivers?|persistence|repositories)$/**'
+  AND NOT target ~ '**/dir:/^(__tests__|tests?|spec)$/**'
+  AND NOT target ~ '**/module:/\\.(test|spec)$/'
+  AND target.srcset != 'test'
+"""
+
+# ─── Direct FCIS boundary invariants (ref scope) ─────────────────────────
+
+[[refs.where]]
+id        = "fcis-core-no-shell-ref"
+severity  = "error"
+expr      = "$fcis_src_core => NOT ($fcis_tgt_shell)"
+message   = "Pure core `{source.moniker}` must not directly reference imperative shell `{target.moniker}` via `{kind}`."
+rationale = "Functional Core / Imperative Shell requires dependencies to point inward: shell adapters import core types and pure functions, never the reverse. Note: TypeScript `import type` is currently extracted identically to value imports, so shared ports and domain types belong inside the core."
+
+[[refs.where]]
+id        = "fcis-core-no-node-io-builtins"
+severity  = "error"
+expr      = """
+  $fcis_src_core
+  AND (kind = 'imports_module' OR kind = 'imports_symbol' OR kind = 'reexports' OR kind = 'calls' OR kind = 'method_call')
+  => NOT target ~ '**/sdk:ts/path:/^node:(fs|http|http2|https|net|tls|dgram|dns|child_process|cluster|worker_threads|process|os|tty|readline|repl|inspector|vm|wasi|perf_hooks|async_hooks|timers|diagnostics_channel|trace_events|v8|module|console|events|domain|stream|zlib)$/**'
+"""
+message   = "Pure core `{source.moniker}` must not depend on impure Node.js built-in `{target.moniker}`."
+rationale = "Both `node:<mod>` and bare `<mod>` specifiers normalize to `sdk:ts/path:node:<mod>`. Isolate filesystem, networking, process, OS, timer, concurrency, console, and stream I/O in the imperative shell and pass plain values into the core."
+
+[[refs.where]]
+id        = "fcis-core-no-node-crypto-module"
+severity  = "warn"
+expr      = """
+  $fcis_src_core
+  AND (kind = 'imports_module' OR kind = 'imports_symbol' OR kind = 'reexports')
+  => NOT target ~ '**/sdk:ts/path:node:crypto/**'
+"""
+message   = "Pure core `{source.moniker}` imports `node:crypto` (`{target.moniker}`), which mixes pure hashing with impure randomness (`randomBytes`, `randomUUID`)."
+rationale = "Inject random bytes, UUIDs, or a narrow hash function from the imperative shell so core logic remains deterministic and trivially testable."
+
+[[refs.where]]
+id        = "fcis-core-no-io-db-network-packages"
+severity  = "error"
+expr      = """
+  $fcis_src_core
+  AND (kind = 'imports_module' OR kind = 'imports_symbol' OR kind = 'reexports')
+  => NOT target.segment('external_pkg') =~ '^(axios|got|undici|node-fetch|cross-fetch|isomorphic-fetch|superagent|ky|ws|socket\\.io|socket\\.io-client|express|fastify|koa|hono|elysia|@nestjs/core|@nestjs/common|@nestjs/platform-express|@hapi/hapi|restify|http-proxy|grpc|@grpc/grpc-js|nodemailer|pg|mysql|mysql2|mariadb|sqlite3|better-sqlite3|sql\\.js|mssql|oracledb|mongodb|mongoose|redis|ioredis|memcached|prisma|@prisma/client|drizzle-orm|typeorm|sequelize|knex|kysely|mikro-orm|@mikro-orm/core|objection|slonik|neo4j-driver|@elastic/elasticsearch|amqplib|bullmq|kafkajs|@aws-sdk/client-s3|@aws-sdk/client-dynamodb|@aws-sdk/client-sqs|@aws-sdk/client-ses|@google-cloud/storage|@supabase/supabase-js|firebase|firebase-admin|fs-extra|chokidar|execa|shelljs|cross-spawn|dotenv|winston|pino|bunyan|log4js|morgan|uuid|nanoid|glob|fast-glob|rimraf|mkdirp|tmp)$'
+"""
+message   = "Pure core `{source.moniker}` must not import I/O, database, network, logging, or randomness package `{target.moniker}`."
+rationale = "External effect libraries belong exclusively in imperative shell adapters so core domain modules stay portable, fast to test, and free of hidden side effects. `@types/<pkg>` dependencies fold to the same `external_pkg` root."
+
+[[refs.where]]
+id        = "fcis-core-no-class-extends-implements"
+severity  = "error"
+expr      = "$fcis_src_core AND source.kind = 'class' => kind != 'extends' AND kind != 'implements'"
+message   = "Pure core class `{source.name}` must not use `{kind}` on `{target.moniker}`."
+rationale = "Model domain polymorphism with discriminated unions and pure functions rather than class hierarchies. Filtering by `source.kind = 'class'` keeps `interface A extends B` allowed."
+
+[[refs.where]]
+id        = "fcis-core-no-impure-runtime-instantiates"
+severity  = "error"
+expr      = """
+  $fcis_src_core AND kind = 'instantiates'
+  => NOT target ~ '**/sdk:ts/path:runtime/class:/^(Date|WebSocket|XMLHttpRequest|EventSource|Worker|SharedWorker|BroadcastChannel|Notification|AudioContext|RTCPeerConnection|Image|FileReader|AbortController|Promise|Request|Response|Headers|FormData)$/'
+"""
+message   = "Pure core `{source.moniker}` must not instantiate impure runtime constructor `{target.name}`."
+rationale = "Wall-clock time (`Date`), network/messaging APIs, workers, abort controllers, and ambient promises introduce non-determinism or effects into the functional core. Pass timestamps, payloads, and cancellation decisions from the shell."
+
+[[refs.where]]
+id        = "fcis-core-no-non-sdk-instantiates"
+severity  = "warn"
+expr      = "$fcis_src_core AND kind = 'instantiates' => target ~ '**/sdk:ts/path:runtime/**'"
+message   = "Pure core `{source.moniker}` instantiates non-runtime class `{target.moniker}`; prefer factory functions returning readonly plain records."
+rationale = "Discourages stateful object instantiation in pure core modules while leaving standard runtime constructors to `immutability`, `purity`, and `no-oop` rules."
+
+# ─── Barrel / re-export hygiene & self-imports ───────────────────────────
+
+[[refs.where]]
+id        = "fcis-no-self-import"
+severity  = "error"
+expr      = "(kind = 'imports_module' => source != target) AND (kind = 'imports_symbol' => NOT (source @> target))"
+message   = "Module `{source.moniker}` imports itself (`{target.moniker}`)."
+rationale = "Self-imports indicate broken module boundaries or circular initialization hazards. Pure recursive `calls` remain permitted, and bare `export { local }` re-exports are excluded."
+
+[[refs.where]]
+id        = "fcis-core-no-external-reexport"
+severity  = "error"
+expr      = "$fcis_src_core AND kind = 'reexports' => target.segment('external_pkg') = ''"
+message   = "Pure core `{source.moniker}` must not re-export external package `{target.moniker}`."
+rationale = "Re-exporting third-party packages from the core leaks external dependency types and runtime side effects through your domain surface."
+
+[[refs.where]]
+id        = "fcis-no-reexport-outside-index"
+severity  = "warn"
+expr      = "kind = 'reexports' AND source.kind = 'module' AND NOT (source @> target) => source.name = 'index'"
+message   = "Non-index module `{source.moniker}` re-exports `{target.moniker}`; keep re-exports inside explicit `index` barrels or import from the owning module."
+rationale = "Cross-module re-exports scattered across leaf files obscure dependency paths, widen blast radius, and hide circular dependencies. Bare `export { local }` re-exports (`source @> target`) are excluded."
+
+[[refs.where]]
+id        = "fcis-core-no-barrel-import"
+severity  = "warn"
+expr      = """
+  $fcis_src_core
+  AND (kind = 'imports_module' OR kind = 'imports_symbol')
+  => NOT (target ~ '**/module:index' OR target ~ '**/module:index/**')
+"""
+message   = "Pure core `{source.moniker}` imports through barrel `{target.moniker}`; import the defining module directly."
+rationale = "Barrel imports increase fan-out, obscure true module boundaries, and are the most common trigger for accidental circular module initialization."
+
+[[lang.where]]
+langs     = ["ts", "tsx"]
+kind      = "module"
+id        = "fcis-no-wildcard-reexport"
+severity  = "warn"
+expr      = "none(ast, kind = 'export_statement' AND text =~ '^export\\s+(type\\s+)?\\*\\s+from\\b')"
+message   = "Avoid `export * from '...'` wildcard re-exports; list exported symbols explicitly."
+rationale = "Explicit named re-exports keep public API surfaces auditable and prevent accidental leakage of internal or impure symbols. Namespace re-exports (`export * as ns from '...'`) remain allowed."
+
+# ─── Full-DAG acyclicity (Tarjan SCC via workspace.cycle) ─────────────────
+
+[[workspace.cycle]]
+id                = "fcis-no-module-cycles"
+severity          = "warn"
+scope             = "module"
+relation          = ["imports_module", "imports_symbol", "reexports"]
+allow_self        = false
+min_coverage      = 99
+max_cycles        = 32
+require_non_empty = false
+message           = "Circular module dependency ({length} edges) in `{scope}` scope: {cycle}"
+rationale         = "Tarjan SCC check over static module imports and re-exports catches all 2-cycles and N-cycles. Calibrated to `warn` in the default preset so cyclic legacy repositories adopt incrementally; promote to `error` in strict projects."
+
+# ─── Transitive FCIS & layer DAG invariants (workspace.path) ─────────────
+# Note: `require_non_empty = false` keeps the reusable preset safe on repos that
+# have not yet adopted these folder names. Override `require_non_empty = true`
+# in your project `.code-moniker.toml` so empty selectors fail closed.
+
+[[workspace.path]]
+id                = "fcis-core-no-call-path-to-shell"
+severity          = "error"
+from              = "uri ~ '**/dir:/^(domain|core|model|pure)$/**' AND NOT uri ~ '**/dir:/^(infra|infrastructure|adapters?|shell|io|http|db|database|cli|effects?|runtime|drivers?|persistence|repositories|__tests__|tests?|spec)$/**' AND NOT uri ~ '**/module:/\\.(test|spec)$/' AND srcset != 'test'"
+to                = "uri ~ '**/dir:/^(infra|infrastructure|adapters?|shell|io|http|db|database|cli|effects?|runtime|drivers?|persistence|repositories)$/**' AND NOT uri ~ '**/dir:/^(__tests__|tests?|spec)$/**' AND NOT uri ~ '**/module:/\\.(test|spec)$/' AND srcset != 'test'"
+expect            = "no_path"
+require_non_empty = false
+relation          = ["calls", "method_call", "instantiates"]
+max_depth         = 12
+max_symbols       = 10000
+max_edges         = 50000
+max_pairs         = 10000
+min_coverage      = 99
+message           = "Pure core transitively invokes imperative shell via `{path}`."
+rationale         = "Catches multi-hop call and instantiation chains (such as `domain -> helper -> adapter -> db`) that single-hop `refs.where` rules cannot see."
+
+[[workspace.path]]
+id                = "fcis-core-no-import-path-to-shell"
+severity          = "error"
+from              = "uri ~ '**/dir:/^(domain|core|model|pure)$/**' AND NOT uri ~ '**/dir:/^(infra|infrastructure|adapters?|shell|io|http|db|database|cli|effects?|runtime|drivers?|persistence|repositories|__tests__|tests?|spec)$/**' AND NOT uri ~ '**/module:/\\.(test|spec)$/' AND srcset != 'test'"
+to                = "uri ~ '**/dir:/^(infra|infrastructure|adapters?|shell|io|http|db|database|cli|effects?|runtime|drivers?|persistence|repositories)$/**' AND NOT uri ~ '**/dir:/^(__tests__|tests?|spec)$/**' AND NOT uri ~ '**/module:/\\.(test|spec)$/' AND srcset != 'test'"
+expect            = "no_path"
+require_non_empty = false
+relation          = ["imports_module", "imports_symbol", "reexports", "extends", "implements"]
+max_depth         = 12
+max_symbols       = 10000
+max_edges         = 50000
+max_pairs         = 10000
+min_coverage      = 99
+message           = "Pure core transitively depends on imperative shell via static import/re-export/heritage path `{path}`."
+rationale         = "Default `workspace.path` relations only traverse `calls` and `method_call`; explicitly covering `imports_module`, `imports_symbol`, `reexports`, `extends`, and `implements` blocks transitive barrel and module leakage."
+
+[[workspace.path]]
+id                = "fcis-no-infra-to-entrypoint-backedge"
+severity          = "warn"
+from              = "uri ~ '**/dir:/^(infra|infrastructure|db|database|io|persistence|drivers?)$/**' AND NOT uri ~ '**/dir:/^(__tests__|tests?|spec)$/**' AND NOT uri ~ '**/module:/\\.(test|spec)$/' AND srcset != 'test'"
+to                = "uri ~ '**/dir:/^(entrypoints?|routes?|controllers?|handlers?|usecases?|application|cli)$/**' AND NOT uri ~ '**/dir:/^(__tests__|tests?|spec)$/**' AND NOT uri ~ '**/module:/\\.(test|spec)$/' AND srcset != 'test'"
+expect            = "no_path"
+require_non_empty = false
+relation          = ["calls", "method_call", "imports_module", "imports_symbol", "reexports"]
+max_depth         = 12
+max_symbols       = 10000
+max_edges         = 50000
+max_pairs         = 10000
+min_coverage      = 99
+message           = "Low-level infrastructure transitively depends back on entrypoint/application layer via `{path}`."
+rationale         = "Prevents upward dependency cycles across architectural layers."
+
+[[workspace.path]]
+id                = "fcis-entry-reaches-infra-via-boundary"
+severity          = "error"
+from              = "uri ~ '**/dir:/^(entrypoints?|routes?|controllers?|handlers?|usecases?|application)$/**' AND NOT uri ~ '**/dir:/^(__tests__|tests?|spec)$/**' AND NOT uri ~ '**/module:/\\.(test|spec)$/' AND srcset != 'test'"
+to                = "uri ~ '**/dir:/^(infra|infrastructure|db|database|io|persistence|drivers?)$/**' AND NOT uri ~ '**/dir:/^(__tests__|tests?|spec)$/**' AND NOT uri ~ '**/module:/\\.(test|spec)$/' AND srcset != 'test'"
+via               = "uri ~ '**/dir:/^(shell|adapters?|boundary|boundaries)$/**' AND NOT uri ~ '**/dir:/^(__tests__|tests?|spec)$/**' AND NOT uri ~ '**/module:/\\.(test|spec)$/' AND srcset != 'test'"
+expect            = "all_paths_via"
+require_non_empty = false
+relation          = ["calls", "method_call", "imports_module", "imports_symbol", "reexports"]
+max_depth         = 12
+max_symbols       = 10000
+max_edges         = 50000
+max_pairs         = 10000
+min_coverage      = 99
+message           = "Entrypoint/application module reaches infrastructure without passing through a declared boundary (`shell`/`adapters`/`boundary`): `{path}`."
+rationale         = "Uses `all_paths_via` with strictly disjoint `from`, `via`, and `to` sets. Note: every selected `from` symbol must reach at least one `to` symbol, so projects with pure handlers should narrow `from` to effectful entrypoints in `.code-moniker.toml`."
+
+# ─── Structural module hygiene (workspace.group) ─────────────────────────
+# Note: `workspace.group` evaluates with `source_suppression = false`. Suppress
+# individual groups via `suppress = [{ values = [...] }]` in `.code-moniker.toml`.
+# Callback defs (`__cb_<row>_<col>`) emitted by `deep = true` extraction are
+# excluded so `.map/.filter/.reduce` pipelines are not penalized.
+
+[[workspace.group.where]]
+id        = "fcis-no-god-module-callables"
+severity  = "warn"
+members   = "shape = 'callable' AND uri ~ '**/lang:/^(ts|tsx)$/**' AND name !~ '^__cb_[0-9]+_[0-9]+\\(' AND srcset != 'test' AND NOT uri ~ '**/dir:/^(__tests__|tests?|spec)$/**' AND NOT uri ~ '**/module:/\\.(test|spec)$/'"
+group_by  = ["lang", "source.path"]
+expr      = "count(member) <= 20 AND sum(member, lines) <= 400"
+message   = "Module `{group}` exceeds callable budget (max 20 callables, 400 inclusive lines): {observations}"
+rationale = "Prevents god-modules by keeping each TS/TSX file cohesive and small enough for humans and coding agents to reason about completely. Uses inclusive symbol spans; nested named functions may slightly inflate the sum."
+
+[[workspace.group.where]]
+id        = "fcis-balanced-function-sizes-per-module"
+severity  = "warn"
+members   = "shape = 'callable' AND uri ~ '**/lang:/^(ts|tsx)$/**' AND name !~ '^__cb_[0-9]+_[0-9]+\\(' AND srcset != 'test' AND NOT uri ~ '**/dir:/^(__tests__|tests?|spec)$/**' AND NOT uri ~ '**/module:/\\.(test|spec)$/'"
+group_by  = ["lang", "source.path"]
+expr      = "count(member) >= 6 => percentile(member, lines, 90) <= 50 AND gini(member, lines) <= 0.60"
+message   = "Uneven function sizes in `{group}` (keep P90 <= 50 lines and Gini <= 0.60): {observations}"
+rationale = "Flags modules where one oversized orchestrator dominates small pure helpers. Guarded by `count(member) >= 6` so tiny modules do not trigger noise."
+
+[[workspace.group.where]]
+id        = "fcis-no-god-module-types"
+severity  = "warn"
+members   = "shape = 'type' AND uri ~ '**/lang:/^(ts|tsx)$/**' AND srcset != 'test' AND NOT uri ~ '**/dir:/^(__tests__|tests?|spec)$/**' AND NOT uri ~ '**/module:/\\.(test|spec)$/'"
+group_by  = ["lang", "source.path"]
+expr      = "count(member) <= 15"
+message   = "Module `{group}` defines too many types (max 15): {observations}"
+rationale = "Splits large domain schema dumps into focused algebraic-data-type modules."

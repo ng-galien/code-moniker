@@ -192,6 +192,41 @@ fn documents_handle_empty_scalar_malformed_and_unicode_inputs() {
 }
 
 #[test]
+fn json_parses_jsonc_trailing_commas_preserving_offsets_and_rejects_invalid_json() {
+	let source = "{\n  // leading comment\n  \"compilerOptions\": {\n    \"strict\": true /* inline */, // eol\n    \"lib\": [\"ES2022\", /* end */],\n  },\n}\n";
+	let doc = <json::Lang as LangExtractor>::parse("tsconfig.json", source);
+	assert!(
+		!doc.primary().root_node().has_error(),
+		"valid JSONC with comments and trailing commas must parse cleanly"
+	);
+	let graph = extract::<json::Lang>("tsconfig.json", source);
+	let strict = graph
+		.defs()
+		.find(|d| to_uri(&d.moniker, &Default::default()).ends_with("/key:strict"))
+		.expect("strict key def");
+	let (start, end) = strict.position.expect("strict position");
+	assert_eq!(&source[start as usize..end as usize], "\"strict\": true");
+	assert!(
+		uris(&graph).iter().any(|u| u.ends_with("/key:lib/item:0")),
+		"array item inside JSONC trailing-comma array must extract"
+	);
+
+	// Trailing comma inside string literal must not be rewritten.
+	let str_source = "{\"a\": \"x,]\",}\n";
+	let str_doc = <json::Lang as LangExtractor>::parse("x.json", str_source);
+	assert!(!str_doc.primary().root_node().has_error());
+
+	// Genuinely invalid JSON must still carry parse errors.
+	for bad in ["{,}", "[,]", "[1,,]", "{\"x\":", "{\"a\": [1, 2}"] {
+		let parsed = <json::Lang as LangExtractor>::parse("bad.json", bad);
+		assert!(
+			parsed.primary().root_node().has_error(),
+			"invalid JSON `{bad}` must keep has_error() == true"
+		);
+	}
+}
+
+#[test]
 fn format_alias_files_have_distinct_roots() {
 	let first = extract::<yaml::Lang>("dir/config.yaml", "x: 1");
 	let second = extract::<yaml::Lang>("dir/config.yml", "x: 1");

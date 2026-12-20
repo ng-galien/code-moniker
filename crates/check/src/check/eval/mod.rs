@@ -29,14 +29,15 @@ use code_moniker_workspace::lines::line_range;
 use collection::{collection_has_pair_binding, eval_collection_comparison, eval_collection_size};
 use layout::eval_vertical_layout;
 use local::{
-	AggregateEval, AstScopeError, DomainItem, ast_domain_items, domain_items, eval_aggregate,
-	eval_domain_item_node, eval_entropy, eval_mode, project_def_lhs_value,
+	AggregateEval, AstScopeError, AstScopeIndex, DomainItem, ast_scope_index, domain_items,
+	eval_aggregate, eval_ast_item, eval_domain_item_node, eval_entropy, eval_mode,
+	project_def_lhs_value,
 };
 use metrics::eval_metric;
 use pairs::{eval_pair_count, eval_pair_quantifier};
 use value::{Value, apply_op, apply_op_values, number_expr_label};
 
-type AstItemsByDef<'a> = RefCell<HashMap<usize, Result<Rc<Vec<DomainItem<'a>>>, AstScopeError>>>;
+type AstItemsByDef<'a> = RefCell<HashMap<usize, Result<Rc<AstScopeIndex<'a>>, AstScopeError>>>;
 
 fn is_call_ref_kind(kind: &[u8]) -> bool {
 	matches!(kind, REF_CALLS | REF_METHOD_CALL)
@@ -138,13 +139,12 @@ pub(in crate::check) fn evaluate_and_report_compiled(
 	input: CompiledEvaluationInput<'_>,
 ) -> (Vec<Violation>, Vec<RuleReport>) {
 	with_eval_ctx(&input, |ctx| {
-		let violations = evaluate_with_ctx(input.graph, input.compiled, ctx);
-		let reports = if input.include_report {
-			rule_reports_with_ctx(input.graph, input.lang, input.compiled, ctx)
+		if input.include_report {
+			evaluate_and_report_with_ctx(input.graph, input.lang, input.compiled, ctx)
 		} else {
-			Vec::new()
-		};
-		(violations, reports)
+			let violations = evaluate_with_ctx(input.graph, input.compiled, ctx);
+			(violations, Vec::new())
+		}
 	})
 }
 
@@ -156,6 +156,11 @@ fn with_eval_ctx<T>(
 		.then(|| input.lang.parse("", input.source));
 	let ast_document = input.parsed_document.or(owned_document.as_ref());
 	let need_doc_anchors = input.compiled.needs_doc_anchors();
+	let (defs_by_kind, defs_by_shape) = if input.include_report {
+		index_defs_by_kind_and_shape(input.graph)
+	} else {
+		(HashMap::new(), HashMap::new())
+	};
 	let ctx = EvalCtx {
 		graph: input.graph,
 		requirements: input.requirements,
@@ -169,6 +174,8 @@ fn with_eval_ctx<T>(
 		children_by_parent: children_by_parent(input.graph),
 		out_refs_by_source: out_refs_by_source(input.graph),
 		in_refs_by_target: in_refs_by_target(input.graph),
+		defs_by_kind,
+		defs_by_shape,
 		comment_ends: if need_doc_anchors {
 			comment_end_bytes(input.graph)
 		} else {
@@ -185,6 +192,23 @@ fn with_eval_ctx<T>(
 		ast_cached_nodes: Cell::new(0),
 	};
 	evaluate(&ctx)
+}
+
+type DefKindShapeIndexes<'g> = (
+	HashMap<&'g [u8], Vec<usize>>,
+	HashMap<&'static str, Vec<usize>>,
+);
+
+fn index_defs_by_kind_and_shape(graph: &CodeGraph) -> DefKindShapeIndexes<'_> {
+	let mut by_kind: HashMap<&[u8], Vec<usize>> = HashMap::new();
+	let mut by_shape: HashMap<&'static str, Vec<usize>> = HashMap::new();
+	for (idx, def) in graph.defs().enumerate() {
+		by_kind.entry(def.kind.as_ref()).or_default().push(idx);
+		if let Some(shape) = def.shape() {
+			by_shape.entry(shape.as_str()).or_default().push(idx);
+		}
+	}
+	(by_kind, by_shape)
 }
 
 fn evaluate_with_ctx(
@@ -336,7 +360,7 @@ pub(in crate::check) fn rule_report_compiled_with_requirements(
 	compiled: &CompiledRules,
 	requirements: Option<&dyn RequirementResolver>,
 ) -> Vec<RuleReport> {
-	let input = CompiledEvaluationInput {
+	evaluate_and_report_compiled(CompiledEvaluationInput {
 		graph,
 		source,
 		lang,
@@ -345,101 +369,118 @@ pub(in crate::check) fn rule_report_compiled_with_requirements(
 		requirements,
 		parsed_document: None,
 		include_report: true,
-	};
-	with_eval_ctx(&input, |ctx| {
-		rule_reports_with_ctx(graph, lang, compiled, ctx)
 	})
+	.1
 }
 
-fn rule_reports_with_ctx(
+fn evaluate_and_report_with_ctx(
 	graph: &CodeGraph,
 	lang: Lang,
 	compiled: &CompiledRules,
 	ctx: &EvalCtx<'_, '_>,
-) -> Vec<RuleReport> {
-	let mut out = Vec::new();
-	push_kind_rule_reports(&mut out, graph, lang, ctx, compiled);
-	push_shape_rule_reports(&mut out, graph, ctx, compiled);
-	push_ref_rule_reports(&mut out, graph, ctx, compiled);
-	out.sort_by(|a, b| a.rule_id.cmp(&b.rule_id));
-	out
+) -> (Vec<Violation>, Vec<RuleReport>) {
+	let mut violations = Vec::new();
+	let mut reports = Vec::new();
+	eval_and_report_kind_rules(&mut violations, &mut reports, graph, lang, ctx, compiled);
+	eval_and_report_shape_rules(&mut violations, &mut reports, graph, ctx, compiled);
+	eval_and_report_ref_rules(&mut violations, &mut reports, graph, ctx, compiled);
+	reports.sort_by(|a, b| a.rule_id.cmp(&b.rule_id));
+	(violations, reports)
 }
 
-fn push_kind_rule_reports(
-	out: &mut Vec<RuleReport>,
+fn eval_and_report_kind_rules(
+	violations: &mut Vec<Violation>,
+	reports: &mut Vec<RuleReport>,
 	graph: &CodeGraph,
 	lang: Lang,
 	ctx: &EvalCtx<'_, '_>,
 	compiled: &CompiledRules,
 ) {
 	for (kind, rules) in &compiled.by_kind {
+		let def_idxs = ctx
+			.defs_by_kind
+			.get(kind.as_bytes())
+			.map(Vec::as_slice)
+			.unwrap_or(&[]);
 		for rule in &rules.rules {
-			let mut report = RuleReport::new(rule_id(lang, kind, &rule.id), kind.clone(), rule);
-			for (idx, d) in graph.defs().enumerate() {
-				if d.kind.as_ref() != kind.as_bytes() {
-					continue;
-				}
+			let full_id = rule_id(lang, kind, &rule.id);
+			let mut report = RuleReport::new(full_id.clone(), kind.clone(), rule);
+			for &idx in def_idxs {
+				let d = graph.def_at(idx);
 				report.evaluated += 1;
-				let premise =
-					implication_premise(rule).map(|premise| eval_node(premise, d, idx, ctx));
-				report.record_compiled(eval_compiled_rule(rule, d, idx, ctx), premise);
+				let target = RuleTarget {
+					scope: DefScope { record: d, idx },
+					kind,
+				};
+				eval_single_def_rule(rule, target, &full_id, ctx, &mut report, violations);
 			}
 			if rule.ast_kind_names.is_some() && report.evaluated == 0 {
 				report.warning = Some("AST rule subject population is empty".to_string());
 			}
-			out.push(report);
+			reports.push(report);
 		}
 		if rules.require_doc_for_vis.is_some() {
-			let mut report = RuleReport::new_require_doc(
-				rule_id(lang, kind, "require_doc_comment"),
-				kind.clone(),
-			);
-			for (idx, d) in graph.defs().enumerate() {
-				if d.kind.as_ref() != kind.as_bytes() {
-					continue;
-				}
+			let full_id = rule_id(lang, kind, "require_doc_comment");
+			let mut report = RuleReport::new_require_doc(full_id.clone(), kind.clone());
+			for &idx in def_idxs {
+				let d = graph.def_at(idx);
 				report.evaluated += 1;
-				report.record(
-					eval_require_doc_comment(d, idx, rules, ctx).map_or(
-						NodeOutcome::NotApplicable,
-						|has_doc| {
-							if has_doc {
-								NodeOutcome::Pass
-							} else {
-								NodeOutcome::Fail(Failure {
-									atom_raw: "require_doc_comment".to_string(),
-									lhs_label: "doc_comment".to_string(),
-									actual: "missing".to_string(),
-									expected: "present".to_string(),
-									def_idx: None,
-									position: None,
-									details: None,
-								})
-							}
-						},
-					),
-					None,
+				let target = RuleTarget {
+					scope: DefScope { record: d, idx },
+					kind,
+				};
+				let outcome = eval_require_doc_comment(d, idx, rules, ctx).map_or(
+					NodeOutcome::NotApplicable,
+					|has_doc| {
+						if has_doc {
+							NodeOutcome::Pass
+						} else {
+							NodeOutcome::Fail(Failure {
+								atom_raw: "require_doc_comment".to_string(),
+								lhs_label: "doc_comment".to_string(),
+								actual: "missing".to_string(),
+								expected: "present".to_string(),
+								def_idx: None,
+								position: None,
+								details: None,
+							})
+						}
+					},
 				);
+				if matches!(outcome, NodeOutcome::Fail(_)) {
+					check_require_doc_comment_with_id(
+						target,
+						rules,
+						full_id.clone(),
+						ctx,
+						violations,
+					);
+				}
+				report.record(outcome, None);
 			}
-			out.push(report);
+			reports.push(report);
 		}
 	}
 }
 
-fn push_shape_rule_reports(
-	out: &mut Vec<RuleReport>,
+fn eval_and_report_shape_rules(
+	violations: &mut Vec<Violation>,
+	reports: &mut Vec<RuleReport>,
 	graph: &CodeGraph,
 	ctx: &EvalCtx<'_, '_>,
 	compiled: &CompiledRules,
 ) {
 	for (shape, rules) in &compiled.by_shape {
+		let def_idxs = ctx
+			.defs_by_shape
+			.get(shape.as_str())
+			.map(Vec::as_slice)
+			.unwrap_or(&[]);
 		for rule in &rules.rules {
 			let mut report =
 				RuleReport::new(rule.rule_id.clone(), format!("shape:{shape} defs"), rule);
-			for (idx, d) in graph.defs().enumerate() {
-				if !def_has_shape(d, shape) {
-					continue;
-				}
+			for &idx in def_idxs {
+				let d = graph.def_at(idx);
 				let Ok(kind_str) = std::str::from_utf8(&d.kind) else {
 					continue;
 				};
@@ -449,22 +490,22 @@ fn push_shape_rule_reports(
 					continue;
 				}
 				report.evaluated += 1;
-				let premise =
-					implication_premise(rule).map(|premise| eval_node(premise, d, idx, ctx));
-				report.record_compiled(eval_compiled_rule(rule, d, idx, ctx), premise);
+				let target = RuleTarget {
+					scope: DefScope { record: d, idx },
+					kind: kind_str,
+				};
+				eval_single_def_rule(rule, target, &rule.rule_id, ctx, &mut report, violations);
 			}
 			if rule.ast_kind_names.is_some() && report.evaluated == 0 {
 				report.warning = Some("AST rule subject population is empty".to_string());
 			}
-			out.push(report);
+			reports.push(report);
 		}
 		if let Some(rule_id) = &rules.require_doc_rule_id {
 			let mut report =
 				RuleReport::new_require_doc(rule_id.clone(), format!("shape:{shape} defs"));
-			for (idx, d) in graph.defs().enumerate() {
-				if !def_has_shape(d, shape) {
-					continue;
-				}
+			for &idx in def_idxs {
+				let d = graph.def_at(idx);
 				let Ok(kind_str) = std::str::from_utf8(&d.kind) else {
 					continue;
 				};
@@ -475,35 +516,47 @@ fn push_shape_rule_reports(
 					continue;
 				}
 				report.evaluated += 1;
-				report.record(
-					eval_require_doc_comment(d, idx, rules, ctx).map_or(
-						NodeOutcome::NotApplicable,
-						|has_doc| {
-							if has_doc {
-								NodeOutcome::Pass
-							} else {
-								NodeOutcome::Fail(Failure {
-									atom_raw: "require_doc_comment".to_string(),
-									lhs_label: "doc_comment".to_string(),
-									actual: "missing".to_string(),
-									expected: "present".to_string(),
-									def_idx: None,
-									position: None,
-									details: None,
-								})
-							}
-						},
-					),
-					None,
+				let target = RuleTarget {
+					scope: DefScope { record: d, idx },
+					kind: kind_str,
+				};
+				let outcome = eval_require_doc_comment(d, idx, rules, ctx).map_or(
+					NodeOutcome::NotApplicable,
+					|has_doc| {
+						if has_doc {
+							NodeOutcome::Pass
+						} else {
+							NodeOutcome::Fail(Failure {
+								atom_raw: "require_doc_comment".to_string(),
+								lhs_label: "doc_comment".to_string(),
+								actual: "missing".to_string(),
+								expected: "present".to_string(),
+								def_idx: None,
+								position: None,
+								details: None,
+							})
+						}
+					},
 				);
+				if matches!(outcome, NodeOutcome::Fail(_)) {
+					check_require_doc_comment_with_id(
+						target,
+						rules,
+						rule_id.clone(),
+						ctx,
+						violations,
+					);
+				}
+				report.record(outcome, None);
 			}
-			out.push(report);
+			reports.push(report);
 		}
 	}
 }
 
-fn push_ref_rule_reports(
-	out: &mut Vec<RuleReport>,
+fn eval_and_report_ref_rules(
+	violations: &mut Vec<Violation>,
+	reports: &mut Vec<RuleReport>,
 	graph: &CodeGraph,
 	ctx: &EvalCtx<'_, '_>,
 	compiled: &CompiledRules,
@@ -512,10 +565,57 @@ fn push_ref_rule_reports(
 		let mut report = RuleReport::new(rule.rule_id.clone(), "refs".to_string(), rule);
 		for r in graph.refs() {
 			report.evaluated += 1;
-			let premise = implication_premise(rule).map(|premise| eval_ref_node(premise, r, ctx));
-			report.record(eval_ref_node(&rule.root, r, ctx), premise);
+			let (outcome, premise) = eval_ref_rule_with_premise(&rule.root, r, ctx);
+			if let NodeOutcome::Fail(f) = &outcome {
+				violations.push(build_ref_violation(rule, r, f, graph, ctx));
+			}
+			report.record(outcome, premise);
 		}
-		out.push(report);
+		reports.push(report);
+	}
+}
+
+fn eval_single_def_rule(
+	rule: &CompiledRule,
+	target: RuleTarget<'_>,
+	rule_id: &str,
+	ctx: &EvalCtx<'_, '_>,
+	report: &mut RuleReport,
+	violations: &mut Vec<Violation>,
+) {
+	let (result, premise) =
+		eval_compiled_rule_with_premise(rule, target.scope.record, target.scope.idx, ctx);
+	if matches!(premise, Some(NodeOutcome::Pass)) {
+		report.antecedent_matches = Some(report.antecedent_matches.unwrap_or(0) + 1);
+	}
+	match result {
+		Ok(NodeOutcome::Pass) => {
+			if premise.is_none() || matches!(premise, Some(NodeOutcome::Pass)) {
+				report.matches += 1;
+			}
+		}
+		Ok(NodeOutcome::NotApplicable) => {}
+		Ok(NodeOutcome::Fail(failure)) => {
+			report.violations += 1;
+			violations.push(build_def_violation(
+				rule,
+				target,
+				rule_id.to_string(),
+				failure,
+				ctx,
+			));
+		}
+		Err(error) => {
+			report.record_inconclusive(&format!("AST evaluation is inconclusive: {error}"));
+			let failure = ast_scope_failure(rule, target.scope.record, error);
+			violations.push(build_def_violation(
+				rule,
+				target,
+				rule_id.to_string(),
+				failure,
+				ctx,
+			));
+		}
 	}
 }
 
@@ -569,19 +669,6 @@ impl RuleReport {
 		}
 	}
 
-	fn record_compiled(
-		&mut self,
-		outcome: Result<NodeOutcome, AstScopeError>,
-		premise: Option<NodeOutcome>,
-	) {
-		match outcome {
-			Ok(outcome) => self.record(outcome, premise),
-			Err(error) => {
-				self.record_inconclusive(&format!("AST evaluation is inconclusive: {error}"))
-			}
-		}
-	}
-
 	fn record_inconclusive(&mut self, warning: &str) {
 		self.inconclusive = Some(self.inconclusive.unwrap_or_default() + 1);
 		self.warning.get_or_insert_with(|| warning.to_string());
@@ -606,6 +693,8 @@ struct EvalCtx<'g, 'src> {
 	children_by_parent: HashMap<usize, Vec<usize>>,
 	out_refs_by_source: HashMap<usize, Vec<usize>>,
 	in_refs_by_target: HashMap<Vec<u8>, Vec<usize>>,
+	defs_by_kind: HashMap<&'g [u8], Vec<usize>>,
+	defs_by_shape: HashMap<&'static str, Vec<usize>>,
 	comment_ends: Vec<u32>,
 	doc_anchors: HashMap<usize, u32>,
 	def_index: OnceCell<HashMap<Vec<u8>, usize>>,
@@ -680,7 +769,7 @@ impl CompiledRules {
 		compiled_rule_specs(self, lang)
 	}
 
-	fn uses_ast(&self) -> bool {
+	pub(in crate::check) fn uses_ast(&self) -> bool {
 		self.by_kind
 			.values()
 			.chain(self.by_shape.values())
@@ -1162,6 +1251,21 @@ fn eval_rule_with_id(
 	ctx: &EvalCtx<'_, '_>,
 	out: &mut Vec<Violation>,
 ) {
+	let failure = match eval_compiled_rule(rule, target.scope.record, target.scope.idx, ctx) {
+		Ok(NodeOutcome::Pass | NodeOutcome::NotApplicable) => return,
+		Ok(NodeOutcome::Fail(f)) => f,
+		Err(error) => ast_scope_failure(rule, target.scope.record, error),
+	};
+	out.push(build_def_violation(rule, target, rule_id, failure, ctx));
+}
+
+fn build_def_violation(
+	rule: &CompiledRule,
+	target: RuleTarget<'_>,
+	rule_id: String,
+	failure: Failure,
+	ctx: &EvalCtx<'_, '_>,
+) -> Violation {
 	let Failure {
 		atom_raw,
 		lhs_label,
@@ -1170,11 +1274,7 @@ fn eval_rule_with_id(
 		def_idx,
 		position,
 		details,
-	} = match eval_compiled_rule(rule, target.scope.record, target.scope.idx, ctx) {
-		Ok(NodeOutcome::Pass | NodeOutcome::NotApplicable) => return,
-		Ok(NodeOutcome::Fail(f)) => f,
-		Err(error) => ast_scope_failure(rule, target.scope.record, error),
-	};
+	} = failure;
 	let diagnostic = def_idx
 		.map(|idx| ctx.graph.def_at(idx))
 		.unwrap_or(target.scope.record);
@@ -1218,7 +1318,7 @@ fn eval_rule_with_id(
 			rendered
 		})
 		.or(details);
-	out.push(Violation {
+	Violation {
 		rule_id,
 		severity: rule.severity,
 		moniker,
@@ -1227,7 +1327,37 @@ fn eval_rule_with_id(
 		lines: (start_line, end_line),
 		message,
 		explanation,
-	});
+	}
+}
+
+fn eval_compiled_rule_with_premise(
+	rule: &CompiledRule,
+	d: &DefRecord,
+	def_idx: usize,
+	ctx: &EvalCtx<'_, '_>,
+) -> (Result<NodeOutcome, AstScopeError>, Option<NodeOutcome>) {
+	ctx.ast_scope_error.set(None);
+	let (outcome, premise) = match &rule.root {
+		Node::Implies(premise, consequent) => {
+			let premise_outcome = eval_node(premise, d, def_idx, ctx);
+			let overall = match &premise_outcome {
+				NodeOutcome::Pass => eval_node(consequent, d, def_idx, ctx),
+				NodeOutcome::Fail(_) => NodeOutcome::Pass,
+				NodeOutcome::NotApplicable => NodeOutcome::NotApplicable,
+			};
+			(overall, Some(premise_outcome))
+		}
+		_ => (eval_node(&rule.root, d, def_idx, ctx), None),
+	};
+	let ast_scope_error = ctx.ast_scope_error.take();
+	let result = if matches!(outcome, NodeOutcome::NotApplicable)
+		&& let Some(error) = ast_scope_error
+	{
+		Err(error)
+	} else {
+		Ok(outcome)
+	};
+	(result, premise)
 }
 
 fn eval_compiled_rule(
@@ -1272,6 +1402,38 @@ fn eval_ref_rule(
 	ctx: &EvalCtx<'_, '_>,
 	out: &mut Vec<Violation>,
 ) {
+	let NodeOutcome::Fail(failure) = eval_ref_node(&rule.root, r, ctx) else {
+		return;
+	};
+	out.push(build_ref_violation(rule, r, &failure, graph, ctx));
+}
+
+fn eval_ref_rule_with_premise(
+	root: &Node,
+	r: &code_moniker_core::core::code_graph::RefRecord,
+	ctx: &EvalCtx<'_, '_>,
+) -> (NodeOutcome, Option<NodeOutcome>) {
+	match root {
+		Node::Implies(premise, consequent) => {
+			let premise_outcome = eval_ref_node(premise, r, ctx);
+			let overall = match &premise_outcome {
+				NodeOutcome::Pass => eval_ref_node(consequent, r, ctx),
+				NodeOutcome::Fail(_) => NodeOutcome::Pass,
+				NodeOutcome::NotApplicable => NodeOutcome::NotApplicable,
+			};
+			(overall, Some(premise_outcome))
+		}
+		_ => (eval_ref_node(root, r, ctx), None),
+	}
+}
+
+fn build_ref_violation(
+	rule: &CompiledRule,
+	r: &code_moniker_core::core::code_graph::RefRecord,
+	failure: &Failure,
+	graph: &CodeGraph,
+	ctx: &EvalCtx<'_, '_>,
+) -> Violation {
 	let Failure {
 		atom_raw,
 		lhs_label,
@@ -1280,10 +1442,7 @@ fn eval_ref_rule(
 		def_idx: _,
 		position: _,
 		details,
-	} = match eval_ref_node(&rule.root, r, ctx) {
-		NodeOutcome::Pass | NodeOutcome::NotApplicable => return,
-		NodeOutcome::Fail(f) => f,
-	};
+	} = failure;
 	let source_def = graph.def_at(r.source);
 	let source_uri = to_uri(&source_def.moniker, &ctx.uri_cfg);
 	let target_uri = to_uri(&r.target, &ctx.uri_cfg);
@@ -1317,12 +1476,12 @@ fn eval_ref_rule(
 					("target.kind", &target_kind),
 					("target.shape", &target_shape),
 					("target.moniker", &target_uri),
-					("atom", &atom_raw),
-					("actual", &actual),
-					("expected", &expected),
+					("atom", atom_raw),
+					("actual", actual),
+					("expected", expected),
 				],
 			);
-			if let Some(details) = &details {
+			if let Some(details) = details {
 				if !rendered.is_empty() {
 					rendered.push('\n');
 				}
@@ -1330,8 +1489,8 @@ fn eval_ref_rule(
 			}
 			rendered
 		})
-		.or(details);
-	out.push(Violation {
+		.or_else(|| details.clone());
+	Violation {
 		rule_id: rule.rule_id.clone(),
 		severity: rule.severity,
 		moniker: target_uri,
@@ -1343,7 +1502,7 @@ fn eval_ref_rule(
 		lines: (start_line, end_line),
 		message,
 		explanation,
-	});
+	}
 }
 
 fn eval_ref_node(
@@ -1721,6 +1880,10 @@ fn resolve_ref_lhs(
 		| Lhs::Visibility
 		| Lhs::Lines
 		| Lhs::Depth
+		| Lhs::Operator
+		| Lhs::Field
+		| Lhs::Ancestors
+		| Lhs::Children
 		| Lhs::SegmentName
 		| Lhs::SegmentKind => return None,
 	})
@@ -2138,6 +2301,10 @@ fn resolve_def_lhs(lhs: Lhs, d: &DefRecord, ctx: &EvalCtx<'_, '_>) -> Option<Val
 		Lhs::SourceMoniker => Value::Moniker(d.moniker.clone()),
 		Lhs::SourceParentMoniker => Value::Moniker(d.moniker.parent()?),
 		Lhs::Confidence
+		| Lhs::Operator
+		| Lhs::Field
+		| Lhs::Ancestors
+		| Lhs::Children
 		| Lhs::TargetName
 		| Lhs::TargetKind
 		| Lhs::TargetShape
@@ -2163,14 +2330,49 @@ fn eval_count(
 ) -> Option<u32> {
 	match domain {
 		Domain::Ast => {
-			let items = match ast_domain_items(def_idx, ctx) {
-				Ok(items) => items,
+			let index = match ast_scope_index(def_idx, ctx) {
+				Ok(index) => index,
 				Err(error) => {
 					record_ast_scope_error(ctx, error);
 					return None;
 				}
 			};
-			Some(count_items(items.iter().copied(), filter, self_idx, ctx))
+			let Some(node) = filter else {
+				return Some(index.items.len() as u32);
+			};
+			if let Some(candidates) = index.candidate_indices(node) {
+				let bare_kind = matches!(
+					node,
+					Node::Atom(atom)
+						if matches!(
+							(&atom.lhs, atom.op, &atom.rhs),
+							(LhsExpr::Attr(Lhs::Kind), Op::Eq, Rhs::Str(_))
+						)
+				);
+				let count = if bare_kind {
+					candidates.len() as u32
+				} else {
+					candidates
+						.into_iter()
+						.filter(|&item_idx| {
+							matches!(
+								eval_ast_item(node, &index, item_idx as usize, ctx),
+								NodeOutcome::Pass
+							)
+						})
+						.count() as u32
+				};
+				return Some(count);
+			}
+			let count = (0..index.items.len())
+				.filter(|&item_idx| {
+					matches!(
+						eval_ast_item(node, &index, item_idx, ctx),
+						NodeOutcome::Pass
+					)
+				})
+				.count() as u32;
+			Some(count)
 		}
 		Domain::Children(kind) => match filter {
 			None => Some(
@@ -2607,13 +2809,61 @@ fn eval_def_domain_quantifier(
 		Ok((total, passes))
 	};
 	if *domain == Domain::Ast {
-		match ast_domain_items(def_idx, ctx) {
-			Ok(items) => evaluate(items.as_slice()),
+		let index = match ast_scope_index(def_idx, ctx) {
+			Ok(index) => index,
 			Err(error) => {
 				record_ast_scope_error(ctx, error);
-				Err(Box::new(NodeOutcome::NotApplicable))
+				return Err(Box::new(NodeOutcome::NotApplicable));
 			}
+		};
+		let total = index.items.len() as u32;
+		let candidates = (kind != QuantKind::All)
+			.then(|| index.candidate_indices(filter))
+			.flatten();
+		let mut passes = 0u32;
+		let mut first_match: Option<usize> = None;
+		let mut visit = |item_idx: usize| -> Result<(), Box<NodeOutcome>> {
+			match eval_ast_item(filter, &index, item_idx, ctx) {
+				NodeOutcome::Pass => {
+					passes += 1;
+					first_match.get_or_insert(item_idx);
+					if kind == QuantKind::Any {
+						return Err(Box::new(NodeOutcome::Pass));
+					}
+				}
+				NodeOutcome::Fail(mut failure) if kind == QuantKind::All => {
+					failure.position = failure
+						.position
+						.or_else(|| Some(index.items[item_idx].position()));
+					return Err(Box::new(NodeOutcome::Fail(failure)));
+				}
+				NodeOutcome::Fail(_) | NodeOutcome::NotApplicable => {}
+			}
+			Ok(())
+		};
+		let visit_result = match candidates {
+			Some(indices) => indices.into_iter().try_for_each(|idx| visit(idx as usize)),
+			None => (0..index.items.len()).try_for_each(&mut visit),
+		};
+		if let Err(outcome) = visit_result {
+			if matches!(outcome.as_ref(), NodeOutcome::Pass) {
+				return Ok((total, 1));
+			}
+			return Err(outcome);
 		}
+		if kind == QuantKind::None && passes > 0 {
+			let item_idx = first_match.expect("a positive pass count has a witness item");
+			return Err(Box::new(NodeOutcome::Fail(Failure {
+				atom_raw: format!("none({})", domain_debug_label(domain)),
+				lhs_label: "none".to_string(),
+				actual: format!("{passes}/{total}"),
+				expected: "zero matches".to_string(),
+				def_idx: None,
+				position: Some(index.items[item_idx].position()),
+				details: None,
+			})));
+		}
+		Ok((total, passes))
 	} else {
 		let items = domain_items(domain, def_idx, ctx);
 		evaluate(&items)
@@ -2801,7 +3051,7 @@ fn ast_count_failure_position(
 	op: Op,
 	rhs: &Rhs,
 	def_idx: usize,
-	self_idx: usize,
+	_self_idx: usize,
 	ctx: &EvalCtx<'_, '_>,
 ) -> Option<Position> {
 	let Rhs::Number(NumberExpr::Literal(limit)) = rhs else {
@@ -2812,20 +3062,31 @@ fn ast_count_failure_position(
 		Op::Lt if *limit > 0.0 && limit.fract() == 0.0 => *limit as usize - 1,
 		_ => return None,
 	};
-	ast_domain_items(def_idx, ctx)
-		.ok()?
-		.iter()
-		.copied()
-		.filter(|item| {
-			filter.is_none_or(|node| {
+	let index = ast_scope_index(def_idx, ctx).ok()?;
+	let Some(node) = filter else {
+		return index.items.get(witness_index).map(|item| item.position());
+	};
+	if let Some(candidates) = index.candidate_indices(node) {
+		return candidates
+			.into_iter()
+			.filter(|&item_idx| {
 				matches!(
-					eval_domain_item_node(*item, node, self_idx, ctx),
+					eval_ast_item(node, &index, item_idx as usize, ctx),
 					NodeOutcome::Pass
 				)
 			})
+			.nth(witness_index)
+			.map(|item_idx| index.items[item_idx as usize].position());
+	}
+	(0..index.items.len())
+		.filter(|&item_idx| {
+			matches!(
+				eval_ast_item(node, &index, item_idx, ctx),
+				NodeOutcome::Pass
+			)
 		})
 		.nth(witness_index)
-		.and_then(DomainItem::position)
+		.map(|item_idx| index.items[item_idx].position())
 }
 
 fn children_by_parent(graph: &CodeGraph) -> HashMap<usize, Vec<usize>> {

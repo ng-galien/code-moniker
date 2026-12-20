@@ -1,0 +1,114 @@
+# functional:totality — Errors as values, exact equality, zero partiality traps
+
+[aliases]
+fp_tot_is_shell_def = "uri ~ '**/*:/^(shell|infra|infrastructure|adapters|adapter|io|boundary|cli|entrypoints?)$/**' OR uri ~ '**/module:/\\.(shell|adapter|boundary|io)$/'"
+fp_tot_is_shell_src = "source ~ '**/*:/^(shell|infra|infrastructure|adapters|adapter|io|boundary|cli|entrypoints?)$/**' OR source ~ '**/module:/\\.(shell|adapter|boundary|io)$/'"
+fp_tot_no_empty_catch = "none(ast, kind = 'catch_clause' AND text =~ 'catch\\s*(?:\\([^)]*\\))?\\s*\\{\\s*(?://[^\\n]*\\n\\s*|/\\*[\\s\\S]*?\\*/\\s*)*\\}')"
+fp_tot_no_loose_equality = "none(ast, kind = 'binary_expression' AND (operator = '==' OR operator = '!='))"
+fp_tot_no_parseint_without_radix = "none(ast, kind = 'call_expression' AND text =~ '^(?:Number\\s*\\.\\s*)?parseInt\\s*\\([^,)]+\\)$')"
+fp_tot_no_unary_plus = "none(ast, kind = 'unary_expression' AND operator = '+')"
+fp_tot_no_double_negation = "none(ast, kind = 'unary_expression' AND operator = '!' AND text =~ '^!\\s*!')"
+
+[[lang.where]]
+langs     = ["ts", "tsx"]
+kind      = "module"
+id        = "no-throw"
+severity  = "error"
+expr      = "none(ast, kind = 'throw_statement')"
+message   = "Replace `throw` with a typed `Result<T, E>` (or discriminated error union) return value."
+rationale = "Thrown exceptions create hidden control flow that TypeScript function signatures cannot track."
+
+[[lang.where]]
+langs     = ["ts", "tsx"]
+kind      = "module"
+id        = "no-try-in-pure"
+severity  = "error"
+expr      = "NOT $fp_tot_is_shell_def => none(ast, kind = 'try_statement')"
+message   = "Move `try`/`catch` to an imperative shell boundary and return a `Result<T, E>` into pure code."
+rationale = "Pure core modules stay total and return errors as values; only shell boundaries catch foreign exceptions."
+
+[[lang.where]]
+langs     = ["ts", "tsx"]
+kind      = "module"
+id        = "no-empty-catch"
+severity  = "error"
+expr      = "$fp_tot_no_empty_catch"
+message   = "Do not swallow exceptions in an empty `catch` block; lift the caught `unknown` error into `Result<T, E>`."
+rationale = "Empty catch blocks at shell boundaries silently erase failures instead of converting them into typed errors."
+
+[[lang.where]]
+langs     = ["ts", "tsx"]
+refs      = true
+id        = "no-throwing-stdlib-in-pure"
+severity  = "error"
+expr      = "NOT $fp_tot_is_shell_src => NOT ((kind = 'method_call' AND target ~ '**/sdk:ts/path:runtime/path:JSON/method:parse') OR (kind = 'instantiates' AND target ~ '**/sdk:ts/path:runtime/class:URL') OR (kind = 'calls' AND target ~ '**/sdk:ts/path:runtime/function:/^(decodeURIComponent|decodeURI|atob|btoa|BigInt)$/'))"
+message   = "Avoid throwing standard-library call `{target.name}` in pure code; use `URL.parse()` or wrap it in a shell adapter returning `Result<T, E>`."
+rationale = "`JSON.parse`, `new URL`, URI decoders, `atob`/`btoa`, and `BigInt` throw on malformed input instead of returning typed errors."
+
+[[lang.where]]
+langs     = ["ts", "tsx"]
+refs      = true
+id        = "no-partial-builtin-in-pure"
+severity  = "warn"
+expr      = "NOT $fp_tot_is_shell_src => NOT ((kind = 'calls' AND target ~ '**/sdk:ts/path:runtime/function:/^(structuredClone|RegExp)$/') OR (kind = 'instantiates' AND target ~ '**/sdk:ts/path:runtime/class:RegExp'))"
+message   = "Standard-library call `{target.name}` can throw on dynamic inputs; isolate it behind a `Result<T, E>` adapter or use a regex literal."
+rationale = "`new RegExp(pattern)` throws `SyntaxError` on invalid patterns and `structuredClone()` throws `DataCloneError` on non-cloneable values."
+
+[[lang.where]]
+langs     = ["ts", "tsx"]
+refs      = true
+id        = "no-promise-reject"
+severity  = "error"
+expr      = "kind = 'method_call' => NOT target ~ '**/sdk:ts/path:runtime/path:Promise/method:reject'"
+message   = "Replace `Promise.reject()` with `Promise.resolve(errResult)` returning a typed `Result<T, E>`."
+rationale = "Rejected promises carry untyped `unknown` failure channels that callers can forget to handle."
+
+[[ts.module.where]]
+id        = "no-null"
+severity  = "error"
+expr      = "none(ast, kind = 'null')"
+message   = "Avoid `null`; represent absence with `undefined` or an explicit `Option<T>` discriminated union."
+rationale = "Eliminating `null` leaves one canonical absence representation and removes `null` vs `undefined` drift."
+
+[[tsx.module.where]]
+id        = "no-null"
+severity  = "warn"
+expr      = "none(ast, kind = 'null')"
+message   = "Prefer `undefined` or an explicit `Option<T>` over `null` (React 18+ components may return `undefined`)."
+rationale = "Eliminating `null` leaves one canonical absence representation; kept as a warning in TSX for legacy React APIs."
+
+[[lang.where]]
+langs     = ["ts", "tsx"]
+kind      = "module"
+id        = "no-loose-equality"
+severity  = "error"
+expr      = "$fp_tot_no_loose_equality"
+message   = "Replace `==` / `!=` with strict equality `===` / `!==`."
+rationale = "Abstract equality performs implicit type coercion with surprising non-transitive rules. Uses the exact structural `operator` projection with zero regex false positives or false negatives."
+
+[[lang.where]]
+langs     = ["ts", "tsx"]
+kind      = "module"
+id        = "no-parseint-without-radix"
+severity  = "error"
+expr      = "$fp_tot_no_parseint_without_radix"
+message   = "Pass an explicit radix to `parseInt(value, 10)` or use a total numeric parser returning `Result`."
+rationale = "Calling `parseInt` without a radix relies on prefix sniffing instead of an explicit base."
+
+[[lang.where]]
+langs     = ["ts", "tsx"]
+kind      = "module"
+id        = "no-unary-plus-coercion"
+severity  = "error"
+expr      = "$fp_tot_no_unary_plus"
+message   = "Replace unary `+value` coercion with explicit `Number(value)` and a finiteness check."
+rationale = "Unary `+` hides string-to-number coercion and silently produces `NaN` or `0` for empty strings."
+
+[[lang.where]]
+langs     = ["ts", "tsx"]
+kind      = "module"
+id        = "no-double-negation"
+severity  = "warn"
+expr      = "$fp_tot_no_double_negation"
+message   = "Replace `!!value` with explicit `Boolean(value)` or a direct predicate check."
+rationale = "Double negation obscures truthiness coercion where an explicit condition or `Boolean()` reads more clearly."

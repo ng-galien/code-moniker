@@ -1,0 +1,82 @@
+# functional:expressions — Expression-oriented control flow (no imperative loops)
+
+[[lang.where]]
+langs     = ["ts", "tsx"]
+kind      = "module"
+id        = "no-for-statement"
+severity  = "error"
+expr      = "none(ast, kind = 'for_statement')"
+message   = "Avoid imperative `for` loops; transform collections with `.map()`, `.filter()`, `.flatMap()`, `.reduce()`, or recursion."
+rationale = "C-style `for` loops depend on mutable counters and side-effectful bodies. Prefer composable array combinators."
+
+[[lang.where]]
+langs     = ["ts", "tsx"]
+kind      = "module"
+id        = "no-for-in-or-of-statement"
+severity  = "error"
+expr      = "none(ast, kind = 'for_in_statement')"
+message   = "Avoid imperative `for..in` / `for..of` loops; use `Object.entries()`/`.map()`/`.filter()`/`.reduce()` or recursion."
+rationale = "`for..in` and `for..of` are imperative statement loops (and `for..in` also traverses inherited enumerable keys). Prefer pure collection pipelines."
+
+[[lang.where]]
+langs     = ["ts", "tsx"]
+kind      = "module"
+id        = "no-while-statement"
+severity  = "error"
+expr      = "none(ast, kind = 'while_statement')"
+message   = "Avoid imperative `while` loops; use recursion, `.find()`, `.some()`, `.every()`, or an unfold helper."
+rationale = "`while` loops rely on mutable loop conditions and side effects, obscuring termination and invariants."
+
+[[lang.where]]
+langs     = ["ts", "tsx"]
+kind      = "module"
+id        = "no-do-while-statement"
+severity  = "error"
+expr      = "none(ast, kind = 'do_statement')"
+message   = "Avoid imperative `do..while` loops; use recursion or pure array combinators."
+rationale = "`do..while` loops execute side effects before checking their termination predicate."
+
+[[lang.where]]
+langs     = ["ts", "tsx"]
+kind      = "module"
+id        = "no-break-statement"
+severity  = "error"
+expr      = "none(ast, kind = 'break_statement')"
+message   = "Avoid `break` statements; replace imperative jumps with early returns, combinators (`.find`/`.some`), or exhaustive expression matching."
+rationale = "Unstructured control jumps complicate reasoning about execution paths. Also flags `break` inside `switch` statements; return directly from `switch` arms or use lookup records/pattern matching."
+
+[[lang.where]]
+langs     = ["ts", "tsx"]
+kind      = "module"
+id        = "no-continue-statement"
+severity  = "error"
+expr      = "none(ast, kind = 'continue_statement')"
+message   = "Avoid `continue` statements; express skipping directly with `.filter()` or `.flatMap()`."
+rationale = "Unstructured loop jumps obscure the transformation invariant. Prefer declarative filtering."
+
+[[lang.where]]
+langs     = ["ts", "tsx"]
+kind      = "module"
+id        = "no-labeled-statement"
+severity  = "error"
+expr      = "none(ast, kind = 'labeled_statement')"
+message   = "Avoid labeled statements; extract small pure functions instead of goto-like jumps."
+rationale = "Statement labels enable non-local `break`/`continue` jumps across nested blocks."
+
+[[lang.where]]
+langs     = ["ts", "tsx"]
+kind      = "module"
+id        = "no-sequence-expression"
+severity  = "error"
+expr      = "none(ast, kind = 'sequence_expression')"
+message   = "Avoid the comma operator (`a, b`); sequence expressions discard intermediate values and rely on side effects."
+rationale = "The comma operator evaluates left-to-right solely to execute side effects before discarding all but the final value."
+
+[[lang.where]]
+langs     = ["ts", "tsx"]
+kind      = "module"
+id        = "no-foreach-method"
+severity  = "error"
+expr      = "none(ast, kind = 'member_expression' AND parent.kind = 'call_expression' AND text =~ '(\\??\\.)\\s*forEach$')"
+message   = "Avoid `.forEach()`; return a transformed value with `.map()`, `.filter()`, or `.reduce()`, or isolate side effects in the imperative shell."
+rationale = "`.forEach()` always returns `undefined` and exists solely to execute side effects during iteration."

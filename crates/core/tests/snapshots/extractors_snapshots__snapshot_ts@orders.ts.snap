@@ -133,7 +133,7 @@ input_file: crates/core/tests/fixtures/extractors/ts/orders.ts
         328,
         339
       ],
-      "signature": "",
+      "signature": ": string",
       "visibility": "public"
     },
     {
@@ -146,7 +146,7 @@ input_file: crates/core/tests/fixtures/extractors/ts/orders.ts
         342,
         358
       ],
-      "signature": "",
+      "signature": ": number",
       "visibility": "public"
     },
     {
@@ -159,7 +159,7 @@ input_file: crates/core/tests/fixtures/extractors/ts/orders.ts
         361,
         373
       ],
-      "signature": "",
+      "signature": ": Money",
       "visibility": "public"
     },
     {
@@ -198,7 +198,7 @@ input_file: crates/core/tests/fixtures/extractors/ts/orders.ts
         417,
         443
       ],
-      "signature": "",
+      "signature": "readonly: string",
       "visibility": "public"
     },
     {
@@ -211,7 +211,7 @@ input_file: crates/core/tests/fixtures/extractors/ts/orders.ts
         446,
         493
       ],
-      "signature": "",
+      "signature": ": OrderStatus",
       "visibility": "private"
     },
     {
@@ -224,7 +224,7 @@ input_file: crates/core/tests/fixtures/extractors/ts/orders.ts
         497,
         575
       ],
-      "signature": "",
+      "signature": "(lines:OrderLine[])",
       "visibility": "public"
     },
     {
@@ -250,7 +250,7 @@ input_file: crates/core/tests/fixtures/extractors/ts/orders.ts
         602,
         751
       ],
-      "signature": "",
+      "signature": "(): Money",
       "visibility": "public"
     },
     {
@@ -263,7 +263,7 @@ input_file: crates/core/tests/fixtures/extractors/ts/orders.ts
         754,
         809
       ],
-      "signature": "",
+      "signature": "(): void",
       "visibility": "public"
     },
     {
@@ -289,7 +289,7 @@ input_file: crates/core/tests/fixtures/extractors/ts/orders.ts
         842,
         1171
       ],
-      "signature": "",
+      "signature": "async (catalog:ProductCatalog,skus:string[]): Promise<Order>",
       "visibility": "public"
     },
     {

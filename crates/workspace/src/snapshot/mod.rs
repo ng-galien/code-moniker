@@ -29,8 +29,10 @@ pub use model::{
 };
 pub use path::{
 	BoundedCorridorRequest, BoundedCorridorScope, BoundedCorridorSearch, BoundedCorridorSetRequest,
-	BoundedPathCoverage, BoundedPathEdge, BoundedPathEngine, BoundedPathLimits, BoundedPathRequest,
-	BoundedPathScope, BoundedPathSearch, BoundedPathSetRequest, bounded_corridor, bounded_path,
+	BoundedCycleRequest, BoundedPathCoverage, BoundedPathEdge, BoundedPathEngine,
+	BoundedPathLimits, BoundedPathRequest, BoundedPathScope, BoundedPathSearch,
+	BoundedPathSetRequest, CycleScope, CycleSearch, CycleWitness, bounded_corridor, bounded_cycles,
+	bounded_path,
 };
 pub use view::{
 	ChangeDetail, ChangeSummary, ReferenceDirection, ReferenceSet, ReferenceSetSummary,

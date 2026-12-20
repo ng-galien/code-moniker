@@ -481,7 +481,7 @@ pub struct RulesShowArgs {
 		long = "preset",
 		value_name = "SPEC",
 		action = ArgAction::Append,
-		help = "apply a built-in preset or feature switch, e.g. modern-web, modern-web:all, modern-web:+http-server,+pwa (see `code-moniker rules presets`); repeatable"
+		help = "apply a built-in preset or feature switch, e.g. modern-web, functional, modern-web:all, functional:+ultra-strict (see `code-moniker rules presets`); repeatable"
 	)]
 	pub presets: Vec<String>,
 
@@ -544,7 +544,7 @@ pub struct RulesShowArgs {
 pub struct RulesPresetsArgs {
 	#[arg(
 		value_name = "SPEC",
-		help = "optional preset or feature selector to inspect (e.g. modern-web, modern-web:all, modern-web:http-server); omit to list every built-in preset"
+		help = "optional preset or feature selector to inspect (e.g. modern-web, functional, functional:all, functional:fcis); omit to list every built-in preset"
 	)]
 	pub name: Option<String>,
 
@@ -588,7 +588,7 @@ pub struct RulesEvalArgs {
 		long = "preset",
 		value_name = "SPEC",
 		action = ArgAction::Append,
-		help = "apply a built-in preset or feature switch, e.g. modern-web, modern-web:all, modern-web:+http-server,+pwa (see `code-moniker rules presets`); repeatable"
+		help = "apply a built-in preset or feature switch, e.g. modern-web, functional, modern-web:all, functional:+ultra-strict (see `code-moniker rules presets`); repeatable"
 	)]
 	pub presets: Vec<String>,
 
@@ -741,7 +741,7 @@ pub struct CheckArgs {
 		long = "preset",
 		value_name = "SPEC",
 		action = ArgAction::Append,
-		help = "apply a built-in preset or feature switch, e.g. modern-web, modern-web:all, modern-web:+http-server,+pwa (see `code-moniker rules presets`); repeatable"
+		help = "apply a built-in preset or feature switch, e.g. modern-web, functional, modern-web:all, functional:+ultra-strict (see `code-moniker rules presets`); repeatable"
 	)]
 	pub presets: Vec<String>,
 

@@ -3763,3 +3763,75 @@ fn check_and_rules_commands_apply_modern_web_preset_via_cli_and_config() {
 			.any(|v| v["rule_id"] == "css.property.no-px-font-size")
 	);
 }
+
+#[test]
+fn rules_presets_and_check_support_functional_preset_and_cycle_detection() {
+	let (exit, out, err) = run_with(vec!["code-moniker", "rules", "presets"]);
+	assert_eq!(exit, Exit::Match, "{err}");
+	assert!(out.contains("functional"), "{out}");
+	assert!(out.contains("ultra-strict"), "{out}");
+	assert!(out.contains("fcis"), "{out}");
+
+	let (exit, out, err) = run_with(vec![
+		"code-moniker",
+		"rules",
+		"presets",
+		"functional:fcis",
+		"--format",
+		"json",
+	]);
+	assert_eq!(exit, Exit::Match, "{err}");
+	let value: serde_json::Value = serde_json::from_str(&out).unwrap();
+	assert_eq!(value["name"], "functional");
+	assert_eq!(value["selected_features"], serde_json::json!(["fcis"]));
+	assert!(
+		value["rules"]
+			.as_array()
+			.unwrap()
+			.iter()
+			.any(|rule| rule["id"] == "fcis-no-module-cycles")
+	);
+
+	let temp = tempfile::tempdir().unwrap();
+	write_under(
+		temp.path(),
+		"tsconfig.json",
+		"{\n  // trailing comma allowed\n  \"compilerOptions\": {\n    \"strict\": true,\n    \"noUncheckedIndexedAccess\": true,\n    \"exactOptionalPropertyTypes\": true,\n    \"noImplicitReturns\": true,\n    \"noFallthroughCasesInSwitch\": true,\n    \"noPropertyAccessFromIndexSignature\": true,\n    \"noImplicitOverride\": true,\n    \"useUnknownInCatchVariables\": true,\n    \"erasableSyntaxOnly\": true,\n    \"verbatimModuleSyntax\": true,\n    \"isolatedModules\": true,\n  },\n}\n",
+	);
+	write_under(
+		temp.path(),
+		"src/domain/a.ts",
+		"import { b } from './b';\nexport const a = (x: number): number => b(x) + 1;\n",
+	);
+	write_under(
+		temp.path(),
+		"src/domain/b.ts",
+		"import { a } from './a';\nexport const b = (x: number): number => (x > 0 ? a(x - 1) : 0);\n",
+	);
+	write_under(
+		temp.path(),
+		"src/domain/bad.ts",
+		"let n = 1;\nexport const eq = (x: unknown, y: unknown): boolean => `${x}` == String(y);\nexport const m = n;\n",
+	);
+
+	let (exit, out, err) = run_with(vec![
+		"code-moniker",
+		"check",
+		temp.path().to_str().unwrap(),
+		"--default-rules",
+		"off",
+		"--preset",
+		"functional",
+	]);
+	assert_eq!(exit, Exit::NoMatch, "stdout={out}\nstderr={err}");
+	assert!(out.contains("ts.module.no-let"), "{out}");
+	assert!(out.contains("ts.module.no-loose-equality"), "{out}");
+	assert!(
+		out.contains("workspace.cycle.fcis-no-module-cycles"),
+		"{out}"
+	);
+	assert!(
+		!out.contains("json.module.tsconfig-require-strict"),
+		"{out}"
+	);
+}

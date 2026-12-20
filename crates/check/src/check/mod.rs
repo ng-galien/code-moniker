@@ -17,6 +17,6 @@ pub(crate) use eval::evaluate;
 pub(in crate::check) use eval::{
 	CompiledEvaluationInput, RequirementResolver, evaluate_and_report_compiled,
 };
-pub(crate) use eval::{CompiledRules, RuleReport, Violation, compile_rules, evaluate_compiled};
+pub(crate) use eval::{CompiledRules, RuleReport, Violation, compile_rules};
 pub(crate) use exclude::UriExclusionMatcher;
 pub(crate) use suppress::apply as apply_suppressions;

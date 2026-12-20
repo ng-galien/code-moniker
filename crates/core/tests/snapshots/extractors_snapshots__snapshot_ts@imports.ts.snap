@@ -81,7 +81,7 @@ input_file: crates/core/tests/fixtures/extractors/ts/imports.ts
         686,
         713
       ],
-      "signature": "",
+      "signature": "const: Schema",
       "visibility": "module"
     },
     {
@@ -107,7 +107,7 @@ input_file: crates/core/tests/fixtures/extractors/ts/imports.ts
         745,
         766
       ],
-      "signature": "",
+      "signature": "const",
       "visibility": "module"
     },
     {
@@ -146,7 +146,7 @@ input_file: crates/core/tests/fixtures/extractors/ts/imports.ts
         801,
         1235
       ],
-      "signature": "",
+      "signature": "()",
       "visibility": "public"
     },
     {

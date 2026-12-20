@@ -517,6 +517,13 @@ Available built-in presets:
   JS/TS/JSX/TSX, HTTP servers, and legacy browser packages:
   - Default features: `security`, `a11y`, `forms`, `css`, `js`, `perf`
   - Optional switches: `http-server`, `pwa`, `dark-mode`
+- `functional`: strict functional programming guardrails across TypeScript, TSX,
+  and `tsconfig*.json` (immutability, expressions, no-OOP, purity, type
+  soundness, totality, ADTs, function discipline, FCIS boundaries, and
+  full-DAG cycle detection):
+  - Default features: `immutability`, `expressions`, `no-oop`, `purity`,
+    `type-soundness`, `totality`, `adt`, `functions`, `tsconfig`, `fcis`
+  - Optional switch: `ultra-strict`
 
 ### Global exclusions
 

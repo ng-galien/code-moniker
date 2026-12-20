@@ -759,15 +759,15 @@ fn write_preset_index<W: Write>(format: RulesShowFormat, stdout: &mut W) -> anyh
 			}
 			writeln!(
 				stdout,
-				"\nEnable in `.code-moniker.toml` with `presets = [\"modern-web\"]`, `presets = [\"modern-web:all\"]`, or `[preset.modern-web]` (`enable = [\"http-server\", \"pwa\"]`)."
+				"\nEnable in `.code-moniker.toml` with `presets = [\"modern-web\", \"functional\"]`, `presets = [\"functional:all\"]`, or `[preset.functional]` (`enable = [\"ultra-strict\"]`)."
 			)?;
 			writeln!(
 				stdout,
-				"Or ad hoc with `code-moniker check <PATH> --preset modern-web:+http-server,+pwa`."
+				"Or ad hoc with `code-moniker check <PATH> --preset modern-web:+http-server,+pwa` or `--preset functional`."
 			)?;
 			writeln!(
 				stdout,
-				"Inspect one preset or switch with `code-moniker rules presets modern-web` or `code-moniker rules presets modern-web:http-server`."
+				"Inspect one preset or switch with `code-moniker rules presets functional` or `code-moniker rules presets functional:fcis`."
 			)?;
 		}
 	}
