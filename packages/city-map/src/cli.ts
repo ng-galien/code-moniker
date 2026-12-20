@@ -16,6 +16,7 @@ const { values } = parseArgs({
     "max-symbols": { type: "string" },
     threshold: { type: "string" },
     resolution: { type: "string" },
+    "capture-only": { type: "boolean", default: false },
   },
 });
 const start = performance.now();
@@ -28,6 +29,7 @@ const capture: Capture = values.input
       maxSymbols: values["max-symbols"]
         ? Number(values["max-symbols"])
         : undefined,
+      onInventory: (done, total) => console.error(`Inventory ${done}/${total}`),
       onProgress: (done, total) => {
         if (done % 100 === 0 || done === total)
           console.error(`Captured ${done}/${total} symbols`);
@@ -35,6 +37,15 @@ const capture: Capture = values.input
     });
 const captureMs = performance.now() - start,
   analyzeStart = performance.now();
+if (values["capture-only"]) {
+  if (!values.output) throw new Error("--capture-only requires --output");
+  await mkdir(dirname(values.output), { recursive: true });
+  await writeFile(values.output, JSON.stringify(capture) + "\n");
+  console.log(
+    JSON.stringify({ provenance: capture.provenance, captureMs }, null, 2),
+  );
+  process.exit(0);
+}
 const analysis = analyze(capture.graph, {
   jaccardThreshold: values.threshold ? Number(values.threshold) : undefined,
   resolution: values.resolution ? Number(values.resolution) : undefined,

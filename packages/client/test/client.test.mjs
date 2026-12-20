@@ -12,6 +12,85 @@ import {
 
 const ROOT = "/workspace/project";
 
+test("graph.snapshot and rules facades map options and gate cleanly on capabilities", async () => {
+	const daemon = new FakeDaemon();
+	const client = await connect(daemon);
+
+	assert.equal(client.supportsQuery("graph.snapshot"), true);
+	assert.equal(client.supportsQuery("rules.presets"), true);
+
+	const snapshot = await client.graph.snapshot(
+		{
+			path: ["src/**"],
+			maxSymbols: 10_000,
+			maxEdges: 50_000,
+			includeNonNavigable: false,
+		},
+		{ consistency: "stale_ok" },
+	);
+	assert.equal(snapshot.generation, 8);
+	assert.equal(snapshot.data.nodes.length, 1);
+	assert.equal(snapshot.data.edges.length, 0);
+	assert.deepEqual(queryRequests(daemon).at(-1), {
+		op: "graph_snapshot",
+		workspace: null,
+		path: ["src/**"],
+		max_symbols: 10_000,
+		max_edges: 50_000,
+		include_non_navigable: false,
+	});
+
+	const presets = await client.rules.presets();
+	assert.equal(presets.presets[0].name, "modern-web");
+	assert.deepEqual(queryRequests(daemon).at(-1), { op: "rules_presets" });
+
+	const listed = await client.rules.list({
+		presets: ["modern-web:js"],
+		defaultRules: false,
+		language: ["ts"],
+		severity: ["warn"],
+	});
+	assert.equal(listed.data.total, 1);
+	assert.deepEqual(queryRequests(daemon).at(-1), {
+		op: "rules_list",
+		workspace: null,
+		profile: null,
+		rules: null,
+		presets: ["modern-web:js"],
+		default_rules: false,
+		lang: ["ts"],
+		severity: ["warn"],
+	});
+
+	const checked = await client.rules.check({
+		presets: ["modern-web:js"],
+		defaultRules: false,
+		file: ["src/app.ts"],
+		report: true,
+	});
+	assert.equal(checked.data.verdict, "pass");
+	assert.deepEqual(queryRequests(daemon).at(-1), {
+		op: "rules_check",
+		inline_rules: [],
+		workspace: null,
+		profile: null,
+		rules: null,
+		presets: ["modern-web:js"],
+		default_rules: false,
+		file: ["src/app.ts"],
+		report: true,
+	});
+	client.close();
+
+	const legacyDaemon = new FakeDaemon({
+		queries: ["symbol.search", "symbol.usages"],
+	});
+	const legacyClient = await connect(legacyDaemon);
+	assert.equal(legacyClient.supportsQuery("graph.snapshot"), false);
+	assert.equal(legacyClient.supportsQuery("rules.presets"), false);
+	legacyClient.close();
+});
+
 test("connect validates the handshake and exposes daemon capabilities", async () => {
 	const daemon = new FakeDaemon();
 	const client = await CodeMonikerClient.connect("127.0.0.1:3210", {
@@ -373,6 +452,16 @@ class FakeDaemon {
 	constructor(options = {}) {
 		this.protocolVersion = options.protocolVersion ?? PROTOCOL_VERSION;
 		this.workspaceRoots = options.workspaceRoots ?? [ROOT];
+		this.queries = options.queries ?? [
+			"symbol.search",
+			"symbol.usages",
+			"identity.graph",
+			"diff-impact.compare",
+			"graph.snapshot",
+			"rules.presets",
+			"rules.list",
+			"rules.check",
+		];
 		this.errors = options.errors ?? {};
 		this.silentMethods = new Set(options.silentMethods ?? []);
 		this.requests = [];
@@ -417,7 +506,7 @@ class FakeDaemon {
 					workspace_root: this.workspaceRoots[0],
 					workspace_roots: this.workspaceRoots,
 					capabilities: {
-						queries: ["symbol.search", "symbol.usages", "identity.graph", "diff-impact.compare"],
+						queries: this.queries,
 						query_mcp_tools: {},
 						commands: [
 							"workspace.source_set.replace",
@@ -587,6 +676,107 @@ function queryResponse(query, page) {
 							visibility: "public",
 						},
 					],
+				},
+			},
+		};
+	}
+	if (query.op === "graph_snapshot") {
+		return {
+			generation: 8,
+			next_cursor: null,
+			result: {
+				kind: "graph_snapshot",
+				data: {
+					nodes: [
+						{
+							id: "symbol:0:0",
+							uri: "code+moniker://./src/app.ts/fn:run",
+							file: "src/app.ts",
+							name: "run",
+							kind: "fn",
+							shape: "callable",
+							root: ROOT,
+							visibility: "pub",
+							line_range: [1, 3],
+						},
+					],
+					edges: [],
+					provenance: {
+						symbols: 1,
+						resolved_references: 0,
+						outside_scope: 0,
+						indirect_references_excluded: 0,
+						unmapped_sources: 0,
+					},
+				},
+			},
+		};
+	}
+	if (query.op === "rules_presets") {
+		return {
+			generation: null,
+			next_cursor: null,
+			result: {
+				kind: "rules_presets",
+				data: {
+					presets: [
+						{
+							name: "modern-web",
+							summary: "Modern web rules",
+							languages: ["ts", "js"],
+							features: [
+								{
+									name: "js",
+									summary: "JS rules",
+									default_enabled: true,
+									languages: ["ts", "js"],
+								},
+							],
+						},
+					],
+				},
+			},
+		};
+	}
+	if (query.op === "rules_list") {
+		return {
+			generation: 8,
+			next_cursor: null,
+			result: {
+				kind: "rules_list",
+				data: {
+					roots: [ROOT],
+					rows: [],
+					total: 1,
+				},
+			},
+		};
+	}
+	if (query.op === "rules_check") {
+		return {
+			generation: 8,
+			next_cursor: null,
+			result: {
+				kind: "rules_check",
+				data: {
+					verdict: "pass",
+					exit: "match",
+					summary: {
+						files_scanned: 1,
+						files_with_violations: 0,
+						total_violations: 0,
+						total_rule_errors: 0,
+						total_warnings: 0,
+						files_with_errors: 0,
+						total_errors: 0,
+						elapsed_ms: 1,
+						failed_rules: [],
+					},
+					roots: [],
+					violations: [],
+					errors: [],
+					rule_reports: [],
+					skip_reasons: [],
 				},
 			},
 		};

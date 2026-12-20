@@ -1,11 +1,12 @@
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::PathBuf;
 
 use code_moniker_core::core::shape::Shape;
 use code_moniker_query::{
 	GraphCorridorEdge, GraphCorridorQuery, GraphCorridorResult, GraphCorridorSearchStats,
 	GraphPathCoverage, GraphPathExpectation, GraphPathQuery, GraphPathResult, GraphPathSearchStats,
-	GraphPathStep, GraphPathVerdict, GraphSectionCoverage, GraphSymbolScope, QueryError,
+	GraphPathStep, GraphPathVerdict, GraphSectionCoverage, GraphSnapshotEdge, GraphSnapshotNode,
+	GraphSnapshotProvenance, GraphSnapshotQuery, GraphSnapshotResult, GraphSymbolScope, QueryError,
 	QueryResponse, QueryResult, SymbolDto, SymbolGraphCoverage, SymbolGraphEdge, SymbolGraphFocus,
 	SymbolGraphNeighbor, SymbolGraphQuery, SymbolGraphResult, UnlinkedRefsDto, UsageDirection,
 	WorkspaceGeneration,
@@ -19,7 +20,7 @@ use code_moniker_workspace::snapshot::{
 
 use super::identity::{UnlinkedClassifier, directory_or_unknown_focus_error};
 use crate::helpers::{
-	find_symbol, selected_roots, source_root, symbol_dto, symbol_scope_for_roots,
+	find_symbol, selected_roots, source_root, source_root_label, symbol_dto, symbol_scope_for_roots,
 };
 
 pub(super) enum UnitBoundary {
@@ -1198,6 +1199,265 @@ pub(super) fn resolved_reference_target(
 		.iter()
 		.find(|edge| &edge.reference == reference)
 		.map(|edge| edge.target)
+}
+
+#[derive(Clone, Copy)]
+enum SnapshotIdentitySlot {
+	Unique(u32),
+	Ambiguous,
+}
+
+pub(crate) fn graph_snapshot_response(
+	snapshot: &WorkspaceSnapshot,
+	roots: &[PathBuf],
+	query: GraphSnapshotQuery,
+	current_generation: Option<WorkspaceGeneration>,
+) -> Result<QueryResponse, QueryError> {
+	let selected_roots = selected_roots(roots, query.workspace.as_deref())?;
+	let path_filter = FilePathFilter::compile(&query.path)
+		.map_err(|err| QueryError::new("invalid_path_filter", err.to_string()))?;
+	let max_file_slot = snapshot
+		.index
+		.sources
+		.iter()
+		.map(|source| source.id.file())
+		.max()
+		.map_or(0, |slot| slot + 1);
+	let mut sources_by_file = vec![None; max_file_slot];
+	let mut selected_sources = vec![false; max_file_slot];
+	let mut root_labels_by_file = vec![String::new(); max_file_slot];
+	let mut root_visible_by_file = vec![false; max_file_slot];
+	for source in &snapshot.index.sources {
+		let slot = source.id.file();
+		let visible = source_root(roots, &selected_roots, source).is_some();
+		sources_by_file[slot] = Some(source);
+		root_visible_by_file[slot] = visible;
+		root_labels_by_file[slot] = source_root_label(roots, source);
+		selected_sources[slot] = visible && path_filter.matches(&source.rel_path);
+	}
+
+	let mut nodes = Vec::new();
+	let mut selected_by_id: HashMap<SymbolId, u32> = HashMap::new();
+	let mut by_identity: HashMap<(&str, &str, &str), SnapshotIdentitySlot> = HashMap::new();
+	for symbol in snapshot.index.symbols.iter() {
+		let file_slot = symbol.source.file();
+		if !selected_sources.get(file_slot).copied().unwrap_or(false)
+			|| (!query.include_non_navigable && !symbol.navigable)
+		{
+			continue;
+		}
+		if nodes.len() >= query.max_symbols {
+			return Err(QueryError::new(
+				"graph_snapshot_symbol_budget_exceeded",
+				format!(
+					"selected symbols exceed max_symbols={}; narrow path/workspace or increase max_symbols (cap {})",
+					query.max_symbols,
+					code_moniker_query::MAX_GRAPH_SNAPSHOT_SYMBOLS
+				),
+			));
+		}
+		let Some(source) = sources_by_file.get(file_slot).copied().flatten() else {
+			continue;
+		};
+		let idx = u32::try_from(nodes.len()).map_err(|_| {
+			QueryError::new(
+				"graph_snapshot_symbol_budget_exceeded",
+				"selected symbol count exceeds u32 index range",
+			)
+		})?;
+		let root_label = root_labels_by_file[file_slot].as_str();
+		selected_by_id.insert(symbol.id, idx);
+		by_identity
+			.entry((
+				root_label,
+				source.rel_path.as_str(),
+				symbol.identity.as_ref(),
+			))
+			.and_modify(|slot| *slot = SnapshotIdentitySlot::Ambiguous)
+			.or_insert(SnapshotIdentitySlot::Unique(idx));
+		nodes.push(GraphSnapshotNode {
+			id: symbol.id.to_string(),
+			uri: symbol.identity.to_string(),
+			file: source.rel_path.clone(),
+			name: symbol.name.clone(),
+			kind: symbol.kind.clone(),
+			shape: Shape::for_kind(symbol.kind.as_bytes()).as_str().to_string(),
+			root: root_label.to_string(),
+			visibility: symbol.visibility.clone(),
+			line_range: symbol.line_range,
+		});
+	}
+
+	let view = WorkspaceView::new(snapshot);
+	let symbols_view = view.symbols();
+	let references_view = view.references();
+	let mut seen_pairs: HashSet<(ReferenceId, SymbolId)> =
+		HashSet::with_capacity(snapshot.linkage.resolved.len().min(query.max_edges));
+	let mut edge_counts: HashMap<(u32, u32, &str), u32> = HashMap::new();
+	let mut provenance = GraphSnapshotProvenance {
+		symbols: nodes.len(),
+		..Default::default()
+	};
+	let mut type_alias_callers: HashMap<SymbolId, Vec<SymbolId>> = HashMap::new();
+	for edge in &snapshot.linkage.resolved {
+		let Some(reference) = references_view.reference(&edge.reference) else {
+			continue;
+		};
+		let source_symbol = symbols_view.find(&reference.source_symbol);
+		if reference.kind == "uses_type"
+			&& let Some(alias) = source_symbol
+			&& alias.kind == "type"
+		{
+			type_alias_callers
+				.entry(edge.target)
+				.or_default()
+				.push(alias.id);
+		}
+		let Some(&target_idx) = selected_by_id.get(&edge.target) else {
+			continue;
+		};
+		let ref_file_slot = reference.source.file();
+		if !root_visible_by_file
+			.get(ref_file_slot)
+			.copied()
+			.unwrap_or(false)
+		{
+			continue;
+		}
+		if !seen_pairs.insert((edge.reference, edge.target)) {
+			continue;
+		}
+		let Some(ref_source) = sources_by_file.get(ref_file_slot).copied().flatten() else {
+			continue;
+		};
+		let fallback_uri;
+		let src_uri = match source_symbol {
+			Some(symbol) => symbol.identity.as_ref(),
+			None => {
+				fallback_uri = reference.source_symbol.to_string();
+				fallback_uri.as_str()
+			}
+		};
+		let src_root = root_labels_by_file[ref_file_slot].as_str();
+		match by_identity.get(&(src_root, ref_source.rel_path.as_str(), src_uri)) {
+			None => provenance.outside_scope += 1,
+			Some(SnapshotIdentitySlot::Ambiguous) => provenance.unmapped_sources += 1,
+			Some(SnapshotIdentitySlot::Unique(source_idx)) => {
+				let key = (*source_idx, target_idx, reference.kind.as_str());
+				if let Some(count) = edge_counts.get_mut(&key) {
+					*count = count.saturating_add(1);
+				} else {
+					if edge_counts.len() >= query.max_edges {
+						return Err(QueryError::new(
+							"graph_snapshot_edge_budget_exceeded",
+							format!(
+								"selected edges exceed max_edges={}; narrow path/workspace or increase max_edges (cap {})",
+								query.max_edges,
+								code_moniker_query::MAX_GRAPH_SNAPSHOT_EDGES
+							),
+						));
+					}
+					edge_counts.insert(key, 1);
+				}
+				provenance.resolved_references += 1;
+			}
+		}
+	}
+
+	if !type_alias_callers.is_empty() {
+		provenance.indirect_references_excluded = count_indirect_references_excluded(
+			snapshot,
+			&selected_by_id,
+			&type_alias_callers,
+			&root_visible_by_file,
+		);
+	}
+
+	let mut edges: Vec<GraphSnapshotEdge> = edge_counts
+		.into_iter()
+		.map(|((source, target, kind), count)| GraphSnapshotEdge {
+			source,
+			target,
+			kind: kind.to_string(),
+			count,
+		})
+		.collect();
+	edges.sort_by(|left, right| {
+		left.source
+			.cmp(&right.source)
+			.then_with(|| left.target.cmp(&right.target))
+			.then_with(|| left.kind.cmp(&right.kind))
+	});
+
+	Ok(QueryResponse {
+		generation: current_generation,
+		result: QueryResult::GraphSnapshot(Box::new(GraphSnapshotResult {
+			nodes,
+			edges,
+			provenance,
+		})),
+		next_cursor: None,
+	})
+}
+
+fn count_indirect_references_excluded(
+	snapshot: &WorkspaceSnapshot,
+	selected_by_id: &HashMap<SymbolId, u32>,
+	type_alias_callers: &HashMap<SymbolId, Vec<SymbolId>>,
+	root_visible_by_file: &[bool],
+) -> usize {
+	const MAX_INDIRECT_USAGE_DEPTH: usize = 4;
+	let references = WorkspaceView::new(snapshot).references();
+	let mut excluded = 0usize;
+	for target_id in selected_by_id.keys() {
+		if !type_alias_callers.contains_key(target_id) {
+			continue;
+		}
+		let mut seen_refs: HashSet<ReferenceId> = references
+			.incoming_ids(target_id)
+			.into_iter()
+			.filter(|id| {
+				references.reference(id).is_some_and(|reference| {
+					root_visible_by_file
+						.get(reference.source.file())
+						.copied()
+						.unwrap_or(false)
+				})
+			})
+			.collect();
+		let mut visited = HashSet::from([*target_id]);
+		let mut stack = vec![(*target_id, 0usize)];
+		while let Some((current, depth)) = stack.pop() {
+			if depth >= MAX_INDIRECT_USAGE_DEPTH {
+				continue;
+			}
+			let Some(aliases) = type_alias_callers.get(&current) else {
+				continue;
+			};
+			for alias_id in aliases {
+				if !visited.insert(*alias_id) {
+					continue;
+				}
+				for ref_id in references.incoming_ids(alias_id) {
+					let Some(reference) = references.reference(&ref_id) else {
+						continue;
+					};
+					if reference.source_symbol == *alias_id || !seen_refs.insert(reference.id) {
+						continue;
+					}
+					if root_visible_by_file
+						.get(reference.source.file())
+						.copied()
+						.unwrap_or(false)
+					{
+						excluded += 1;
+					}
+				}
+				stack.push((*alias_id, depth + 1));
+			}
+		}
+	}
+	excluded
 }
 
 pub(super) fn incoming_reference_ids(

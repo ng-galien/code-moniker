@@ -1,4 +1,100 @@
-# First indexed experiments
+# City Map observations
+
+## Whole-repository map and representation atlas — 29 September 2026
+
+The stored capture was taken at **2026-09-28 23:02 UTC** through the existing
+client and daemon: **100,056 symbols, 1,018 files, 168,311 direct resolved reference
+occurrences, 42 observed Cargo/npm manifests**. It is not a live subscription.
+All symbols and directed occurrence weights survive file projection. Package
+ownership is observed from manifests; unassigned files remain visible. This
+replaces the client-only sample as the default preview input.
+
+Observed kinds now drive the first conservative building vocabulary: blue civic
+courtyards for tests, test annexes on mixed files, contract porticos, data halls,
+documentation and neutral unknowns. Test presence is not execution success.
+The ten-page editable Maket atlas records the criteria, formulas, examples and
+proposals separately from implemented features. Its PDF was visually checked.
+
+The preview has compact menus and a compact selection card, default pan and an
+explicit rotate mode. Directed arcs have screen-space picking, source/target
+labels, a frame-endpoints action and disambiguation for overlapping traces.
+User-triggered circulation follows actual displayed curves and observed directions;
+it is explicitly illustrative rather than telemetry. Unit tests cover direction,
+curve-following, budgets, cleanup, role evidence, picking tolerance and gestures.
+
+**35 focused tests pass**, and the library and preview builds pass. Vite warns
+about a main chunk above 500 kB; that remains a packaging limitation.
+Browser verification selected `fuzz.rs → mod.rs`, exposed two typed relations
+and four occurrences, framed both endpoints, started and stopped its animation.
+The civic and mixed-file forms were inspected in real screenshots.
+The real drag test translated four district labels by the same ~95 px horizontal
+and ~22 px vertical offset without selecting a connection; rotation changed their
+relative positions. Wheel zoom changed scale, and the layers menu opened/closed.
+An aggregated CLI→core artery exposed 205 typed relations / 489 occurrences;
+its animation started, then stopped on selecting a different building.
+
+Routing remains incomplete at this scale: the observed browser layout draws
+**8 of 19 arteries and 660 backbone streets, reporting 11 failed routes**.
+It does not hide those failures or replace them with invented dependencies.
+The landscape is illustrative; distances, footprints and inferred roles are not
+an architectural truth or recovered business importance. Annotation persistence
+has not received a fresh end-to-end daemon write/read verification in this pass.
+No publication, tag, commit or release operation was performed in this pass.
+
+The observations below describe older snapshots and prototypes.
+
+## Component projection and workspace revision — 28 September 2026
+
+Replayed the stored **22 September** client capture; no new daemon capture.
+The preview is scoped to `packages/client/src/**`, not the whole repository.
+All 2,084 raw symbols are accounted for in 268 components (1,816 folded members).
+All 3,529 occurrence weights are retained before filtering. The 972 raw symbols
+without an observed non-self edge become **4 components without an observed
+intercomponent edge** after containment. This is not a dead-code verdict.
+
+| Lens | References retained | Districts | Capture-disconnected | Filter-only disconnected | Aggregate directed cycles | Arteries / backbone streets | Failed routes |
+| --- | ---: | ---: | ---: | ---: | ---: | --- | ---: |
+| All | 3,529 | 13 | 4 | 0 | 4 | 20 / 251 | 0 |
+| Execution | 230 | 10 | 4 | 156 | 1 | 9 / 98 | 0 |
+| Types | 2,108 | 18 | 4 | 50 | 3 | 29 / 196 | 0 |
+| Data | 1,119 | 6 | 4 | 240 | 0 | 3 / 18 | 0 |
+
+All four lenses retain 268 components and the same complete member inventory.
+Cycles describe the quotient graph, not necessarily cycles in the raw graph.
+Single local topology-plus-layout observations were 372 / 165 / 292 / 87 ms,
+respectively; these are not controlled performance benchmarks.
+
+Twenty-one focused tests pass, including conservation of weighted directed
+references and members, permutation reproducibility, roots/files/ambiguous
+ownership, legacy captures, filter-only omissions and bidirectional arteries.
+The library and preview type-check/build pass. Vite reports a >500 kB minified
+main chunk including Three.js; this remains a packaging optimization, not a
+runtime failure.
+
+On the same component layout, an exact segment/rectangle replay found zero
+building overlaps and zero intersections between 1,287 routed centerline segments
+and building footprints. This does not measure path optimality or visual crossings.
+
+Browser checks exercised component search, direct 3D picking and directed links, complete
+member pagination, cycle selection, execution filtering and restoring excluded
+connections, the explicit disconnected inventory, scope/omission dialog, plan
+view, route visibility and recentering. Screenshots were inspected at desktop
+and narrow-panel sizes. Hover handling is retained, but pointer-hover itself was
+not separately exercised by the available browser controls in this pass.
+
+The workspace now uses a restrained mineral palette, beveled instanced volumes,
+shared-cost ground routing, arrowheads, selected incoming/outgoing arcs, search
+through members, cycle exploration and explicit capture/omission explanations.
+Camera framing accounts for occupied parcels and reserved UI space. None of
+these changes add a transport, binding, Project View or manual architecture map.
+
+Remaining limits: containment depends on the indexed symbol URI hierarchy;
+generated declarations still influence communities; distances and centrality are
+heuristics; routing is not globally optimal; revision-to-revision layout stability
+and live daemon subscriptions are not implemented. All observations below this
+section describe earlier raw-symbol experiments, not the new default preview.
+
+## First indexed experiments
 
 Measured locally on 22 September 2026 with the existing client and local daemon.
 These are scoped subgraphs from the Code Moniker project, not complete-project

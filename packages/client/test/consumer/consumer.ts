@@ -1,7 +1,11 @@
 import {
 	CodeMonikerClient,
+	type GraphSnapshotResult,
 	type IdentityGraphResult,
 	type QueryPage,
+	type RulesCheckResult,
+	type RulesListResult,
+	type RulesPresetsResult,
 	type WorkspaceSourceSetDto,
 } from "@code-moniker/client";
 import {
@@ -35,6 +39,21 @@ void client.workspace.status().then((status) => {
 const graph: Promise<QueryPage<IdentityGraphResult>> =
 	client.graph.identity("sql/schema:public");
 void graph;
+const snapshot: Promise<QueryPage<GraphSnapshotResult>> =
+	client.graph.snapshot({ path: ["src/**"], maxSymbols: 10_000 });
+void snapshot;
+const presets: Promise<RulesPresetsResult> = client.rules.presets();
+void presets;
+const listedRules: Promise<QueryPage<RulesListResult>> = client.rules.list({
+	presets: ["modern-web:js"],
+	defaultRules: false,
+});
+void listedRules;
+const checkedRules: Promise<QueryPage<RulesCheckResult>> = client.rules.check({
+	presets: ["modern-web:js"],
+	defaultRules: false,
+});
+void checkedRules;
 void client.symbols.search({ text: "account" }).then(readFirstPage);
 void client.syntax.parse("sql", "SELECT 1", {
 	maxDepth: 1_000,

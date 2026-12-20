@@ -211,6 +211,8 @@ fn list_rules(context: &McpContext, request: &RulesRequest) -> anyhow::Result<Te
 			workspace: None,
 			profile: request.profile.clone(),
 			rules: Some(request.rules.display().to_string()),
+			presets: Vec::new(),
+			default_rules: None,
 			lang: request.langs.clone(),
 			severity: request
 				.severities
@@ -268,6 +270,8 @@ fn run_rules(context: &McpContext, request: &RulesRequest) -> anyhow::Result<Tem
 			workspace: None,
 			profile: request.profile.clone(),
 			rules: Some(request.rules.display().to_string()),
+			presets: Vec::new(),
+			default_rules: None,
 			file: request
 				.files
 				.iter()

@@ -9,64 +9,280 @@
     <div id="app">
       <header>
         <div class="brand">
-          CODE MONIKER <span>/</span> <strong>City Map</strong>
+          <svg class="brand-mark" width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="2" y="8" width="4" height="8"/><rect x="7" y="4" width="4" height="12"/><rect x="12" y="6" width="4" height="10"/></svg><strong>City Map</strong
+          ><span class="brand-parent">CODE MONIKER</span>
         </div>
-        <span id="scope">Chargement de l’index…</span>
+        <div id="scope">Lecture de la capture…</div>
+        <button
+          id="layers-toggle"
+          class="text-button"
+          aria-label="Couches de la carte"
+          aria-controls="map-layers"
+          aria-expanded="false"
+        >
+          Couches
+        </button>
+        <button
+          id="coverage-button"
+          class="text-button"
+          aria-label="Périmètre et données"
+        >
+          i
+        </button>
       </header>
+      <nav
+        id="map-layers"
+        class="toolbar"
+        aria-label="Filtres de la carte"
+        hidden
+      >
+        <div class="segmented" id="lenses" aria-label="Relations observées">
+          <button data-lens="all" aria-pressed="true">Ensemble</button
+          ><button data-lens="execution" aria-pressed="false">Exécution</button
+          ><button data-lens="types" aria-pressed="false">Types</button
+          ><button data-lens="data" aria-pressed="false">Données</button>
+        </div>
+        <label class="resolution"
+          >Organisation
+          <select id="grouping" aria-label="Organisation">
+            <option value="packages">Packages déclarés</option>
+            <option value="communities">Communautés calculées</option>
+          </select></label
+        >
+        <label class="resolution" id="resolution-label"
+          >Quartiers
+          <select id="resolution" aria-label="Finesse des quartiers">
+            <option value="0.6">Synthèse</option>
+            <option value="1" selected>Équilibré</option>
+            <option value="1.8">Détaillé</option>
+          </select></label
+        >
+        <div class="search-wrap">
+          <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5L14 14"/></svg><input
+            id="search"
+            type="search"
+            placeholder="Rechercher dans la carte…"
+            aria-label="Rechercher un composant ou symbole"
+            autocomplete="off"
+          /><kbd>/</kbd>
+          <div id="search-results" hidden></div>
+        </div>
+        <label
+          ><input type="checkbox" id="routes" checked /> Voies au sol</label
+        >
+        <label
+          ><input type="checkbox" id="environment" checked /> Terrain et
+          végétation</label
+        >
+        <details class="role-legend">
+          <summary>Formes & couleurs</summary>
+          <p>
+            Bleu ardoise : tests observés, cour civique ou annexe.<br />Vert
+            minéral : contrats, portique.<br />Ardoise claire : code, ateliers
+            et pavillons.<br />Ardoise dense : données, halles.<br />Gris clair
+            : documentation.<br />Gris neutre : rôle non déterminé.<br />Rouge
+            bloquant : erreur de règle ou cycle.
+          </p>
+          <p>
+            Hauteur : références entrantes, pas importance métier. Les rôles
+            mixtes restent dans un seul fichier.
+          </p>
+        </details>
+      </nav>
       <main>
-        <section class="workspace">
-          <div class="toolbar">
-            <div>
-              <span class="eyebrow">STRUCTURE OBSERVÉE</span>
-              <h1>Communautés du code</h1>
-            </div>
-            <button id="reset">Recentrer ↗</button>
+        <section class="workspace" aria-label="Topologie du code">
+          <div class="map-heading">
+            <span class="eyebrow">TOPOLOGIE OBSERVÉE</span>
+            <h1 id="map-title">Packages & fichiers</h1>
+            <p id="map-summary">Calcul des propriétaires et des communautés…</p>
           </div>
-          <div id="viewport"></div>
-          <div class="legend">
-            <span class="dot"></span> Hauteur : références entrantes · Emprise :
-            voisins
-            <span>Glisser : tourner · Molette : zoom · Clic : relations</span>
+          <div
+            id="viewport"
+            tabindex="0"
+            role="region"
+            aria-label="Carte 3D. Glisser pour déplacer, molette pour zoomer. Le bouton Tourner active la rotation. Les flèches du clavier déplacent la carte."
+          >
+            <div id="labels"></div>
+          </div>
+          <div class="view-controls">
+            <div
+              class="camera-mode"
+              role="group"
+              aria-label="Geste de glissement"
+            >
+              <button id="mode-pan" aria-pressed="true">Déplacer</button>
+              <button id="mode-rotate" aria-pressed="false">Tourner</button>
+            </div>
+            <div class="camera-actions">
+              <button id="zoom-out" aria-label="Zoom arrière">−</button>
+              <button id="zoom-in" aria-label="Zoom avant">+</button>
+              <button id="reset" title="Recentrer la carte">Recentrer</button>
+              <button id="plan" aria-pressed="false">Plan</button>
+              <button id="explorer">Explorer</button>
+            </div>
+            <p id="navigation-help">Glisser pour déplacer · molette : zoom</p>
+          </div>
+          <div id="loading" role="status">
+            <span class="spinner"></span>Calcul de la topologie…
           </div>
           <div id="error" role="alert" hidden></div>
+          <div class="map-legend" hidden>
+            <span><i class="legend-building"></i> Un fichier, ses symboles</span
+            ><span><i class="legend-line"></i> Relations agrégées →</span
+            ><span>Hauteur : références entrantes</span>
+          </div>
+          <div class="map-help">
+            Glisser pour tourner · clic droit pour déplacer · molette pour
+            zoomer · relief et végétation : décor
+          </div>
         </section>
-        <aside>
-          <label class="eyebrow" for="algorithm">REGROUPEMENT</label
-          ><select id="algorithm">
-            <option value="louvain">Louvain · multi-niveaux</option>
-            <option value="modularity-local-moves">
-              Modularité · déplacements locaux
-            </option>
-            <option value="weighted-label-propagation">
-              Propagation d’étiquettes
-            </option>
-            <option value="jaccard-single-linkage">Similarité Jaccard</option>
-            <option value="connected-components">Composantes connexes</option>
-          </select>
-          <div id="metrics"></div>
-          <p class="note">
-            Les liens placent les bâtiments. Les symboles très connectés sont
-            attirés vers le centre ; les échanges externes orientent les accès.
-            Les distances ne mesurent pas exactement le couplage.
-          </p>
-          <p id="roads" class="note"></p>
-          <div class="divider"></div>
-          <span class="eyebrow">INSPECTEUR</span>
-          <h2 id="selected">Sélectionner un bâtiment</h2>
-          <p id="detail">Chaque bâtiment représente un symbole de l’index.</p>
-          <div id="relations"></div>
-          <div class="divider"></div>
-          <span class="eyebrow">COUVERTURE</span>
-          <p id="coverage" class="note"></p>
+        <aside aria-label="Exploration de la carte" hidden>
+          <button
+            id="panel-close"
+            class="text-button"
+            aria-label="Fermer la fiche"
+          >
+            ×
+          </button>
+          <div class="explorer-header">
+            <span class="eyebrow" id="inspector-label">EXPLORER</span
+            ><button id="clear" class="text-button" hidden>
+              Effacer la sélection
+            </button>
+          </div>
+          <div id="overview">
+            <h2>Structure du périmètre</h2>
+            <div id="metrics" class="stats"></div>
+            <div class="tabs" role="group" aria-label="Inventaire">
+              <button data-tab="districts" aria-pressed="true">Quartiers</button
+              ><button data-tab="isolates" aria-pressed="false">
+                Sans lien</button
+              ><button data-tab="cycles" aria-pressed="false">Cycles</button>
+            </div>
+            <p id="inventory-note" class="note"></p>
+            <div id="inventory" class="inventory"></div>
+          </div>
+          <div id="selection" hidden>
+            <span id="selected-kind" class="kind"></span>
+            <h2 id="selected"></h2>
+            <p id="selected-file" class="file"></p>
+            <div id="selection-stats" class="stats"></div>
+            <div id="connection-choices" aria-label="Tracés superposés"></div>
+            <button id="focus" class="focus-button">
+              Centrer sur ce composant ↗
+            </button>
+            <p id="selection-note" class="note"></p>
+            <div class="tabs" role="group" aria-label="Détail du composant">
+              <button data-detail="relations" aria-pressed="true">
+                Connexions</button
+              ><button data-detail="members" aria-pressed="false">
+                Membres
+              </button>
+            </div>
+            <div id="relations" class="inventory"></div>
+          </div>
+          <div id="circulation-controls" hidden>
+            <button
+              id="circulation-toggle"
+              class="focus-button"
+              aria-pressed="false"
+            >
+              Animer les liens
+            </button>
+            <p id="circulation-status" class="note" aria-live="polite">
+              Illustration des relations, pas du trafic mesuré.
+            </p>
+          </div>
+          <button id="panel-expand" class="text-button" aria-expanded="false">
+            Détails & annotations
+          </button>
+          <section
+            id="annotations"
+            class="annotations"
+            aria-label="Annotations de la carte"
+          >
+            <h3>Annotations</h3>
+            <p id="annotation-target" class="note">
+              Sélectionner un fichier, une dalle ou un lien pour commenter.
+            </p>
+            <form id="annotation-form" hidden>
+              <label
+                >Titre<input id="annotation-title" maxlength="500" required
+              /></label>
+              <label
+                >Commentaire<textarea
+                  id="annotation-body"
+                  maxlength="8000"
+                  rows="3"
+                  required
+                ></textarea>
+              </label>
+              <button type="submit" class="focus-button">
+                Conserver pour examen
+              </button>
+            </form>
+            <p id="annotation-status" class="note" role="status"></p>
+            <button id="annotation-all" class="text-button">
+              Lire toutes les annotations
+            </button>
+            <div id="annotation-list"></div>
+          </section>
+          <div class="observation">
+            <span class="status-dot"></span>
+            <div>
+              <strong>Une observation, pas un verdict</strong>
+              <p>
+                Aucun lien capturé ne signifie pas « code mort ».
+                <button id="explain" class="inline-button">
+                  Voir les limites
+                </button>
+              </p>
+            </div>
+          </div>
         </aside>
       </main>
       <footer>
-        <span>Index → relations → communautés</span
-        ><span
-          >Première comparaison · périmètre indiqué, aucune Project View</span
-        >
+        <span id="evidence">Lecture de l’index…</span
+        ><span id="render-status" aria-live="polite"></span>
       </footer>
     </div>
+    <dialog id="coverage">
+      <div class="dialog-header">
+        <span class="eyebrow">PÉRIMÈTRE & DONNÉES</span
+        ><button id="close-coverage" class="text-button">Fermer ×</button>
+      </div>
+      <h2>Ce que cette carte observe</h2>
+      <div id="coverage-content"></div>
+      <h3>Comment lire la topologie</h3>
+      <p>
+        Un bâtiment représente un fichier et conserve ses symboles. Par défaut,
+        les quartiers suivent les manifestes Cargo/npm observés. Le mode
+        Communautés calcule une partition complémentaire à partir des relations.
+        Les cycles sont calculés séparément sur le graphe dirigé : ce ne sont
+        pas des quartiers supplémentaires.
+      </p>
+      <p>
+        Les voies au sol forment une ossature, pas la totalité des références.
+        Sélectionner un composant révèle ses liens entrants et sortants. Un
+        croisement de pistes ne crée jamais une dépendance. La distance
+        géographique n’est pas une mesure exacte du couplage.
+      </p>
+      <h3>Sans lien observé ≠ inutilisé</h3>
+      <p>
+        Les références externes, non résolues, indirectes ou hors du périmètre
+        peuvent être absentes. Les éléments déconnectés restent accessibles dans
+        l’onglet « Sans lien » ; leur appartenance symbolique n’ajoute aucune
+        dépendance.
+      </p>
+      <h3>Un environnement, pas une métrique</h3>
+      <p>
+        Terrain, relief, végétation, façades et toitures sont des éléments de
+        décor. Ils ne représentent ni risque, ni activité, ni architecture
+        supplémentaire. Le paysage peut être masqué. Sa génération est
+        déterministe pour un même placement ; la stabilité du placement entre
+        révisions du code n’est pas encore garantie.
+      </p>
+    </dialog>
     <script type="module" src="/preview/main.ts"></script>
   </body>
 </html>

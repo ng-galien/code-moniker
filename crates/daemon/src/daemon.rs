@@ -26,11 +26,11 @@ use crate::lifecycle::{
 use crate::query::{
 	ResponseContext, RulesCheckEval, RulesListEval, RulesListFilters, change_context_response,
 	change_review_response, diff_impact_compare_response, graph_corridor_response,
-	graph_path_response, identity_children_response, identity_graph_response,
-	metrics_coupling_response, notes_response, resolution_audit_response,
-	rules_applicable_response, rules_check_response, rules_list_response, symbol_detail_response,
-	symbol_graph_response, symbol_insights_response, symbol_search_response,
-	symbol_usages_response, tree_children_response, view_read_response,
+	graph_path_response, graph_snapshot_response, identity_children_response,
+	identity_graph_response, metrics_coupling_response, notes_response, resolution_audit_response,
+	rules_applicable_response, rules_check_response, rules_list_response, rules_presets_response,
+	symbol_detail_response, symbol_graph_response, symbol_insights_response,
+	symbol_search_response, symbol_usages_response, tree_children_response, view_read_response,
 };
 use crate::runtime::{PublishedSnapshot, SnapshotQueryContext};
 use crate::runtime_dependencies::optional_git_change_failure;
@@ -481,6 +481,9 @@ fn handle_query(
 	if let Query::QueryDescribe(query) = &request.query {
 		return query_describe_response(query.verb.as_deref());
 	}
+	if matches!(&request.query, Query::RulesPresets) {
+		return rules_presets_response();
+	}
 	let requires_fresh_change_material = matches!(
 		&request.query,
 		Query::ChangeReview(_) | Query::ChangeContext(_)
@@ -636,6 +639,7 @@ fn dispatch_snapshot_query(
 	let current_generation = response.generation;
 	match query {
 		Query::QueryDescribe(_) => unreachable!("query describe handled before snapshot load"),
+		Query::RulesPresets => unreachable!("rules presets handled before snapshot load"),
 		Query::WorkspaceStatus => unreachable!("workspace status handled before snapshot load"),
 		Query::SyntaxParse(_) => {
 			unreachable!("stateless syntax parse handled before snapshot load")
@@ -680,6 +684,8 @@ fn dispatch_snapshot_query(
 				workspace: query.workspace,
 				profile: query.profile,
 				rules: query.rules,
+				presets: query.presets,
+				default_rules: query.default_rules,
 				filters: RulesListFilters {
 					langs: query.lang,
 					severities: query.severity,
@@ -696,6 +702,8 @@ fn dispatch_snapshot_query(
 				workspace: query.workspace,
 				profile: query.profile,
 				rules: query.rules,
+				presets: query.presets,
+				default_rules: query.default_rules,
 				files: query.file,
 				report: query.report,
 				page,
@@ -722,6 +730,9 @@ fn dispatch_snapshot_query(
 		}
 		Query::GraphCorridor(query) => {
 			graph_corridor_response(&snapshot, &context.roots, query, current_generation)
+		}
+		Query::GraphSnapshot(query) => {
+			graph_snapshot_response(&snapshot, &context.roots, query, current_generation)
 		}
 		Query::IdentityChildren(query) => {
 			identity_children_response(&snapshot, &context.roots, query, current_generation)
@@ -775,6 +786,7 @@ pub(super) fn stateless_protocol_response(request: &ProtocolRequest) -> Option<P
 	};
 	let response = match &request.query {
 		Query::QueryDescribe(query) => query_describe_response(query.verb.as_deref()),
+		Query::RulesPresets => rules_presets_response(),
 		Query::SyntaxParse(query) => syntax::syntax_parse_response(query.clone()),
 		Query::DiffImpactCompare(query) => diff_impact_compare_response(query.clone()),
 		_ => return None,

@@ -536,7 +536,8 @@ pub(super) fn run_rules_for_root(
 ) -> Result<RulesCheckRootResult, QueryError> {
 	let rules_path = resolve_rules_path(check.config_root, check.rules);
 	let rules = RuleSetRequest::with_rules(rules_path, DEFAULT_SCHEME)
-		.with_default_rules(DefaultRulesSelection::Config)
+		.with_default_rules(DefaultRulesSelection::from_override(check.default_rules))
+		.with_presets(check.presets.to_vec())
 		.with_inline_rules(check.inline_rules.to_vec())
 		.with_profile(check.profile);
 	let request = CheckRequest::new(check.root.to_path_buf(), rules)

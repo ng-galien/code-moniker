@@ -2211,6 +2211,156 @@
         }
       }
     },
+    "GraphSnapshotEdge": {
+      "type": "object",
+      "required": [
+        "count",
+        "kind",
+        "source",
+        "target"
+      ],
+      "properties": {
+        "count": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0.0
+        },
+        "kind": {
+          "type": "string"
+        },
+        "source": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0.0
+        },
+        "target": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0.0
+        }
+      }
+    },
+    "GraphSnapshotNode": {
+      "type": "object",
+      "required": [
+        "file",
+        "id",
+        "kind",
+        "name",
+        "root",
+        "shape",
+        "uri",
+        "visibility"
+      ],
+      "properties": {
+        "file": {
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        },
+        "kind": {
+          "type": "string"
+        },
+        "line_range": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": [
+            {
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 0.0
+            },
+            {
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 0.0
+            }
+          ],
+          "maxItems": 2,
+          "minItems": 2
+        },
+        "name": {
+          "type": "string"
+        },
+        "root": {
+          "type": "string"
+        },
+        "shape": {
+          "type": "string"
+        },
+        "uri": {
+          "type": "string"
+        },
+        "visibility": {
+          "type": "string"
+        }
+      }
+    },
+    "GraphSnapshotProvenance": {
+      "type": "object",
+      "required": [
+        "indirect_references_excluded",
+        "outside_scope",
+        "resolved_references",
+        "symbols",
+        "unmapped_sources"
+      ],
+      "properties": {
+        "indirect_references_excluded": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0.0
+        },
+        "outside_scope": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0.0
+        },
+        "resolved_references": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0.0
+        },
+        "symbols": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0.0
+        },
+        "unmapped_sources": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0.0
+        }
+      }
+    },
+    "GraphSnapshotResult": {
+      "type": "object",
+      "required": [
+        "edges",
+        "nodes",
+        "provenance"
+      ],
+      "properties": {
+        "edges": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/GraphSnapshotEdge"
+          }
+        },
+        "nodes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/GraphSnapshotNode"
+          }
+        },
+        "provenance": {
+          "$ref": "#/definitions/GraphSnapshotProvenance"
+        }
+      }
+    },
     "GraphSymbolScope": {
       "type": "object",
       "anyOf": [
@@ -3010,6 +3160,61 @@
         }
       }
     },
+    "PresetDto": {
+      "type": "object",
+      "required": [
+        "features",
+        "languages",
+        "name",
+        "summary"
+      ],
+      "properties": {
+        "features": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/PresetFeatureDto"
+          }
+        },
+        "languages": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "name": {
+          "type": "string"
+        },
+        "summary": {
+          "type": "string"
+        }
+      }
+    },
+    "PresetFeatureDto": {
+      "type": "object",
+      "required": [
+        "default_enabled",
+        "languages",
+        "name",
+        "summary"
+      ],
+      "properties": {
+        "default_enabled": {
+          "type": "boolean"
+        },
+        "languages": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "name": {
+          "type": "string"
+        },
+        "summary": {
+          "type": "string"
+        }
+      }
+    },
     "Query": {
       "oneOf": [
         {
@@ -3486,6 +3691,13 @@
             "severity"
           ],
           "properties": {
+            "default_rules": {
+              "default": null,
+              "type": [
+                "boolean",
+                "null"
+              ]
+            },
             "lang": {
               "type": "array",
               "items": {
@@ -3497,6 +3709,13 @@
               "enum": [
                 "rules_list"
               ]
+            },
+            "presets": {
+              "default": [],
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
             },
             "profile": {
               "type": [
@@ -3532,6 +3751,13 @@
             "report"
           ],
           "properties": {
+            "default_rules": {
+              "default": null,
+              "type": [
+                "boolean",
+                "null"
+              ]
+            },
             "file": {
               "type": "array",
               "items": {
@@ -3550,6 +3776,13 @@
               "enum": [
                 "rules_check"
               ]
+            },
+            "presets": {
+              "default": [],
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
             },
             "profile": {
               "type": [
@@ -3570,6 +3803,20 @@
               "type": [
                 "string",
                 "null"
+              ]
+            }
+          }
+        },
+        {
+          "type": "object",
+          "required": [
+            "op"
+          ],
+          "properties": {
+            "op": {
+              "type": "string",
+              "enum": [
+                "rules_presets"
               ]
             }
           }
@@ -3889,6 +4136,52 @@
               "type": "string"
             },
             "workspace": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        },
+        {
+          "type": "object",
+          "required": [
+            "op"
+          ],
+          "properties": {
+            "include_non_navigable": {
+              "default": true,
+              "type": "boolean"
+            },
+            "max_edges": {
+              "default": 1000000,
+              "type": "integer",
+              "format": "uint",
+              "maximum": 2000000.0,
+              "minimum": 1.0
+            },
+            "max_symbols": {
+              "default": 150000,
+              "type": "integer",
+              "format": "uint",
+              "maximum": 500000.0,
+              "minimum": 1.0
+            },
+            "op": {
+              "type": "string",
+              "enum": [
+                "graph_snapshot"
+              ]
+            },
+            "path": {
+              "default": [],
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "workspace": {
+              "default": null,
               "type": [
                 "string",
                 "null"
@@ -4526,6 +4819,24 @@
           ],
           "properties": {
             "data": {
+              "$ref": "#/definitions/RulesPresetsResult"
+            },
+            "kind": {
+              "type": "string",
+              "enum": [
+                "rules_presets"
+              ]
+            }
+          }
+        },
+        {
+          "type": "object",
+          "required": [
+            "data",
+            "kind"
+          ],
+          "properties": {
+            "data": {
               "$ref": "#/definitions/RulesApplicableResult"
             },
             "kind": {
@@ -4640,6 +4951,24 @@
               "type": "string",
               "enum": [
                 "graph_corridor"
+              ]
+            }
+          }
+        },
+        {
+          "type": "object",
+          "required": [
+            "data",
+            "kind"
+          ],
+          "properties": {
+            "data": {
+              "$ref": "#/definitions/GraphSnapshotResult"
+            },
+            "kind": {
+              "type": "string",
+              "enum": [
+                "graph_snapshot"
               ]
             }
           }
@@ -5370,6 +5699,20 @@
           "type": "integer",
           "format": "uint",
           "minimum": 0.0
+        }
+      }
+    },
+    "RulesPresetsResult": {
+      "type": "object",
+      "required": [
+        "presets"
+      ],
+      "properties": {
+        "presets": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/PresetDto"
+          }
         }
       }
     },

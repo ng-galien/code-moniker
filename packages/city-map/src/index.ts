@@ -10,7 +10,26 @@ import {
 import type { Analysis, CityGraph } from "./model.js";
 export * from "./model.js";
 export { jaccard } from "./algorithms.js";
-export { layoutCity, type CityLayout } from "./layout.js";
+export {
+  buildTopology,
+  projectComponents,
+  projectFiles,
+  type Topology,
+  type Component,
+  type Lens,
+} from "./topology.js";
+export { layoutCity, type CityLayout, type LayoutOptions } from "./layout.js";
+export {
+  mapRuleOverlay,
+  type RuleOverlay,
+  type RuleViolationSummary,
+  type RuleCycleEdge,
+  type RuleStatus,
+  type BuildingRuleStatus,
+  type DistrictRuleStatus,
+  type MappedRuleOverlay,
+  type ResolvedCyclePair,
+} from "./rule-overlay.js";
 
 export function analyze(
   graph: CityGraph,

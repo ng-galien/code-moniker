@@ -22,6 +22,8 @@ pub(crate) struct RulesListEval {
 	pub(crate) workspace: Option<String>,
 	pub(crate) profile: Option<String>,
 	pub(crate) rules: Option<String>,
+	pub(crate) presets: Vec<String>,
+	pub(crate) default_rules: Option<bool>,
 	pub(crate) filters: RulesListFilters,
 	pub(crate) page: Page,
 }
@@ -31,6 +33,8 @@ pub(crate) struct RulesCheckEval {
 	pub(crate) workspace: Option<String>,
 	pub(crate) profile: Option<String>,
 	pub(crate) rules: Option<String>,
+	pub(crate) presets: Vec<String>,
+	pub(crate) default_rules: Option<bool>,
 	pub(crate) files: Vec<String>,
 	pub(crate) report: bool,
 	pub(crate) page: Page,
@@ -43,6 +47,8 @@ pub(crate) struct IndexedRulesCheck<'a> {
 	pub(crate) workspace: &'a IndexedCheckWorkspace,
 	pub(crate) profile: Option<String>,
 	pub(crate) rules: Option<&'a str>,
+	pub(crate) presets: &'a [String],
+	pub(crate) default_rules: Option<bool>,
 	pub(crate) files: &'a [String],
 	pub(crate) report: bool,
 }

@@ -218,3 +218,4 @@ mod contracts;
 mod corridor;
 mod path;
 mod resolution;
+mod snapshot;

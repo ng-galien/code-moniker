@@ -151,6 +151,11 @@ async fn rpc_server_answers_query_and_streams_events() {
 	service.handshake.build = build.clone();
 	let daemon_handle = Arc::clone(&service.daemon);
 	let server = Server::builder()
+		.set_config(
+			jsonrpsee::server::ServerConfig::builder()
+				.max_response_body_size(crate::runtime::MAX_RPC_RESPONSE_BODY_BYTES)
+				.build(),
+		)
 		.build("127.0.0.1:0")
 		.await
 		.expect("server binds");

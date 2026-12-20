@@ -1,9 +1,24 @@
+import type { RepresentationProfile } from "./roles.js";
+
 export interface CityNode {
   id: string;
   label: string;
   uri?: string;
   file?: string;
   kind?: string;
+  root?: string;
+  package?: string;
+  generated?: string;
+  visibility?: string;
+  symbolCount?: number;
+  representation?: RepresentationProfile;
+}
+export interface CityPackage {
+  id: string;
+  name: string;
+  directory: string;
+  manifest: string;
+  kind: "cargo" | "npm";
 }
 export interface CityEdge {
   source: string;
@@ -14,6 +29,7 @@ export interface CityEdge {
 export interface CityGraph {
   nodes: CityNode[];
   edges: CityEdge[];
+  packages?: CityPackage[];
 }
 export interface Community {
   id: string;

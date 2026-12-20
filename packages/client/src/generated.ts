@@ -114,21 +114,28 @@ export type Query =
       uri: string;
     }
   | {
+      default_rules?: boolean | null;
       lang: string[];
       op: "rules_list";
+      presets?: string[];
       profile?: string | null;
       rules?: string | null;
       severity: string[];
       workspace?: string | null;
     }
   | {
+      default_rules?: boolean | null;
       file: string[];
       inline_rules?: string[];
       op: "rules_check";
+      presets?: string[];
       profile?: string | null;
       report: boolean;
       rules?: string | null;
       workspace?: string | null;
+    }
+  | {
+      op: "rules_presets";
     }
   | {
       focus: string;
@@ -492,6 +499,14 @@ export type Query =
           ];
       scope: GraphSymbolScope;
       to: string;
+      workspace?: string | null;
+    }
+  | {
+      include_non_navigable?: boolean;
+      max_edges?: number;
+      max_symbols?: number;
+      op: "graph_snapshot";
+      path?: string[];
       workspace?: string | null;
     }
   | {
@@ -2062,6 +2077,10 @@ export type QueryResult =
       kind: "rules_check";
     }
   | {
+      data: RulesPresetsResult;
+      kind: "rules_presets";
+    }
+  | {
       data: RulesApplicableResult;
       kind: "rules_applicable";
     }
@@ -2088,6 +2107,10 @@ export type QueryResult =
   | {
       data: GraphCorridorResult;
       kind: "graph_corridor";
+    }
+  | {
+      data: GraphSnapshotResult;
+      kind: "graph_snapshot";
     }
   | {
       data: IdentityChildrenResult;
@@ -2719,6 +2742,21 @@ export interface ViolationDto {
   severity: string;
   srcset?: string | null;
 }
+export interface RulesPresetsResult {
+  presets: PresetDto[];
+}
+export interface PresetDto {
+  features: PresetFeatureDto[];
+  languages: string[];
+  name: string;
+  summary: string;
+}
+export interface PresetFeatureDto {
+  default_enabled: boolean;
+  languages: string[];
+  name: string;
+  summary: string;
+}
 export interface RulesApplicableResult {
   file: string;
   focus: SymbolGraphFocus;
@@ -3056,6 +3094,39 @@ export interface GraphCorridorSearchStats {
   max_symbols: number;
   reverse_depth_reached: number;
   symbol_limit_reached: boolean;
+}
+export interface GraphSnapshotResult {
+  edges: GraphSnapshotEdge[];
+  nodes: GraphSnapshotNode[];
+  provenance: GraphSnapshotProvenance;
+}
+export interface GraphSnapshotEdge {
+  count: number;
+  kind: string;
+  source: number;
+  target: number;
+}
+export interface GraphSnapshotNode {
+  file: string;
+  id: string;
+  kind: string;
+  /**
+   * @minItems 2
+   * @maxItems 2
+   */
+  line_range?: [number, number] | null;
+  name: string;
+  root: string;
+  shape: string;
+  uri: string;
+  visibility: string;
+}
+export interface GraphSnapshotProvenance {
+  indirect_references_excluded: number;
+  outside_scope: number;
+  resolved_references: number;
+  symbols: number;
+  unmapped_sources: number;
 }
 export interface IdentityChildrenResult {
   children: IdentitySegmentDto[];

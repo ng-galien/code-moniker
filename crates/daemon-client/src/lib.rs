@@ -21,6 +21,8 @@ use code_moniker_query::{daemon_registry_heartbeat_expired, list_registry_files,
 const DAEMON_SERVING_ATTEMPTS: usize = 50;
 const DAEMON_SERVING_CONNECT_ATTEMPTS: usize = 10;
 const DAEMON_SERVING_POLL: Duration = Duration::from_millis(100);
+// Matches the daemon RPC server's 512 MiB response body cap so bulk graph snapshots succeed.
+const MAX_WS_RESPONSE_SIZE_BYTES: u32 = 512 * 1024 * 1024;
 
 pub use code_moniker_query::{
 	DaemonRegistryEntry, WorkspaceSourceDocumentDto, WorkspaceSourceSetDto,
@@ -203,13 +205,17 @@ impl DaemonConnection {
 	}
 }
 
+fn ws_client_builder() -> WsClientBuilder {
+	WsClientBuilder::default().max_response_size(MAX_WS_RESPONSE_SIZE_BYTES)
+}
+
 fn connect_entry(
 	config: DaemonWorkspaceConfig,
 	entry: DaemonRegistryEntry,
 ) -> anyhow::Result<DaemonClient> {
 	let runtime = Arc::new(build_runtime()?);
 	let url = format!("ws://{}", entry.endpoint);
-	let ws = runtime.block_on(async { WsClientBuilder::default().build(&url).await })?;
+	let ws = runtime.block_on(async { ws_client_builder().build(&url).await })?;
 	let handshake = runtime
 		.block_on(ws.handshake("daemon-client".to_string()))
 		.map_err(|err| anyhow::anyhow!("{err}"))?;
@@ -849,5 +855,11 @@ mod tests {
 		assert!(missing.contains("no daemon registered"), "{missing}");
 		assert!(missing.contains("fatal fixture"), "{missing}");
 		let _ = std::fs::remove_file(path);
+	}
+
+	#[test]
+	fn ws_client_builder_matches_daemon_large_response_cap() {
+		assert_eq!(MAX_WS_RESPONSE_SIZE_BYTES, 512 * 1024 * 1024);
+		let _builder = ws_client_builder();
 	}
 }

@@ -1,3 +1,5 @@
+pub(crate) const MAX_RPC_RESPONSE_BODY_BYTES: u32 = 512 * 1024 * 1024;
+
 // code-moniker: ignore-file[smell-clone-reflex]
 // Runtime composition intentionally clones Arc handles into independently owned services/tasks.
 #[cfg(unix)]
@@ -23,7 +25,7 @@ use code_moniker_workspace::live::LiveWorkspaceWatcher;
 use code_moniker_workspace::snapshot::{WorkspaceCancellation, WorkspaceSnapshot};
 use code_moniker_workspace::source::LocalResourceCache;
 use jsonrpsee::core::{SubscriptionResult, async_trait};
-use jsonrpsee::server::{PendingSubscriptionSink, Server};
+use jsonrpsee::server::{PendingSubscriptionSink, Server, ServerConfig};
 use jsonrpsee::types::ErrorObjectOwned;
 
 use crate::daemon::{
@@ -109,7 +111,14 @@ async fn serve_async(
 		},
 	};
 
-	let server = Server::builder().build("127.0.0.1:0").await?;
+	let server = Server::builder()
+		.set_config(
+			ServerConfig::builder()
+				.max_response_body_size(MAX_RPC_RESPONSE_BODY_BYTES)
+				.build(),
+		)
+		.build("127.0.0.1:0")
+		.await?;
 	let addr = server.local_addr()?;
 	let entry = DaemonRegistryEntry {
 		workspace_root: workspace_root.clone(),

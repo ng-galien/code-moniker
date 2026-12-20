@@ -42,6 +42,8 @@ message = "the rule must observe the indexed generation"
 			workspace: None,
 			profile: None,
 			rules: Some(rules.display().to_string()),
+			presets: Vec::new(),
+			default_rules: None,
 			file: Vec::new(),
 			report: true,
 		}),
@@ -80,6 +82,8 @@ message = "the current rules file must run against the pinned index"
 			workspace: None,
 			profile: None,
 			rules: Some(rules.display().to_string()),
+			presets: Vec::new(),
+			default_rules: None,
 			file: Vec::new(),
 			report: true,
 		}),
@@ -190,6 +194,8 @@ fn rules_check_result(
 			workspace: Some(workspace.display().to_string()),
 			profile: None,
 			rules: Some(rules.display().to_string()),
+			presets: Vec::new(),
+			default_rules: None,
 			file,
 			report: true,
 		}),
@@ -382,5 +388,98 @@ fn aggregate_check_summary_reconciles_unspecified_srcsets_across_roots() {
 	assert_eq!(
 		summary.violations_by_srcset,
 		BTreeMap::from([("main".to_string(), 1), ("unspecified".to_string(), 2)])
+	);
+}
+
+#[test]
+fn rules_presets_returns_builtin_presets_without_loaded_snapshot() {
+	let temp = tempfile::tempdir().expect("tempdir");
+	let mut daemon = WorkspaceDaemon::new(vec![temp.path().to_path_buf()]).expect("daemon");
+	let response = daemon.handle_protocol(ProtocolRequest::Query(Box::new(QueryRequest::new(
+		Query::RulesPresets,
+	))));
+	let ProtocolResponse::Query(response) = response else {
+		panic!("expected rules presets response, got {response:?}");
+	};
+	let rendered = code_moniker_query::format_query_response(&response);
+	assert!(rendered.contains("presets:"), "{rendered}");
+	let QueryResult::RulesPresets(result) = response.result else {
+		panic!("expected rules presets result, got {:?}", response.result);
+	};
+	let modern_web = result
+		.presets
+		.iter()
+		.find(|preset| preset.name == "modern-web")
+		.expect("modern-web preset");
+	assert!(!modern_web.languages.is_empty());
+	assert!(
+		modern_web
+			.features
+			.iter()
+			.any(|feature| feature.name == "js" && feature.default_enabled)
+	);
+	assert!(
+		modern_web
+			.features
+			.iter()
+			.any(|feature| feature.name == "http-server" && !feature.default_enabled)
+	);
+}
+
+#[test]
+fn rules_list_and_check_apply_presets_and_default_rules_override() {
+	let temp = tempfile::tempdir().expect("tempdir");
+	let src = temp.path().join("src");
+	fs::create_dir_all(&src).expect("src dir");
+	fs::write(
+		src.join("sample.js"),
+		"export function demo(items) { return [...items].sort(); }\n",
+	)
+	.expect("write js sample");
+	let mut daemon = WorkspaceDaemon::new_with_config(DaemonWorkspaceConfig {
+		roots: vec![temp.path().display().to_string()],
+		project: None,
+		cache_dir: None,
+		live_refresh: Some("on-demand".to_string()),
+	})
+	.expect("daemon");
+	let refreshed = daemon.handle_protocol(ProtocolRequest::Command(CommandRequest {
+		command: Command::WorkspaceRefresh,
+	}));
+	assert!(matches!(refreshed, ProtocolResponse::Command(_)));
+
+	let listed = daemon.handle_protocol(ProtocolRequest::Query(Box::new(QueryRequest::new(
+		Query::RulesList(code_moniker_query::RulesListQuery {
+			presets: vec!["modern-web:js".to_string()],
+			default_rules: Some(false),
+			..Default::default()
+		}),
+	))));
+	let ProtocolResponse::Query(listed) = listed else {
+		panic!("expected rules list response, got {listed:?}");
+	};
+	let QueryResult::RulesList(listed) = listed.result else {
+		panic!("expected rules list result, got {:?}", listed.result);
+	};
+	assert!(listed.total > 0, "expected modern-web:js rules: {listed:?}");
+
+	let checked = daemon.handle_protocol(ProtocolRequest::Query(Box::new(QueryRequest::new(
+		Query::RulesCheck(RulesCheckQuery {
+			presets: vec!["modern-web:js".to_string()],
+			default_rules: Some(false),
+			report: true,
+			..Default::default()
+		}),
+	))));
+	let ProtocolResponse::Query(checked) = checked else {
+		panic!("expected rules check response, got {checked:?}");
+	};
+	let QueryResult::RulesCheck(checked) = checked.result else {
+		panic!("expected rules check result, got {:?}", checked.result);
+	};
+	assert_eq!(checked.summary.files_scanned, 1, "{checked:?}");
+	assert!(
+		checked.summary.total_violations >= 1,
+		"expected preset rule violation on items.sort(): {checked:?}"
 	);
 }

@@ -16,6 +16,10 @@
     "./three": {
       "types": "./dist/three.d.ts",
       "import": "./dist/three.js"
+    },
+    "./viewport": {
+      "types": "./dist/viewport.d.ts",
+      "import": "./dist/viewport.js"
     }
   },
   "files": [
@@ -27,7 +31,7 @@
     "test": "npm run build && node --test test/*.test.mjs",
     "analyze": "node dist/cli.js",
     "dev": "vite --host 127.0.0.1 --port 5183",
-    "build:preview": "vite build"
+    "build:preview": "tsc -p tsconfig.preview.json && vite build"
   },
   "dependencies": {
     "@code-moniker/client": "file:../client",

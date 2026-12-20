@@ -833,6 +833,8 @@ message = "the indexed rule must observe the memory source"
 			workspace: None,
 			profile: None,
 			rules: Some(rules.display().to_string()),
+			presets: Vec::new(),
+			default_rules: None,
 			file: Vec::new(),
 			report: true,
 		}),

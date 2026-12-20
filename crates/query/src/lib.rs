@@ -147,7 +147,7 @@ const ALWAYS_REQUEST_FIELDS: &[&str] = &["consistency"];
 const PAGINATION_FIELDS: &[&str] = &["limit", "cursor"];
 const BOUNDED_RESULT_FIELDS: &[&str] = &["limit"];
 const MULTI_VALUE_FIELDS: &[&str] = &[
-	"path", "lang", "kind", "shape", "srcset", "severity", "file", "relation",
+	"path", "lang", "kind", "shape", "srcset", "severity", "file", "relation", "presets",
 ];
 
 const QUERY_CAPABILITY_SPECS: &[QueryCapabilitySpec] = &[
@@ -318,7 +318,15 @@ const QUERY_CAPABILITY_SPECS: &[QueryCapabilitySpec] = &[
 		category: "rules",
 		read_only: true,
 		mcp_tool: "code_moniker_rules",
-		fields: &["workspace", "profile", "rules", "lang", "severity"],
+		fields: &[
+			"workspace",
+			"profile",
+			"rules",
+			"presets",
+			"default_rules",
+			"lang",
+			"severity",
+		],
 		required_fields: &[],
 		positionals: 0,
 		projection: false,
@@ -334,6 +342,8 @@ const QUERY_CAPABILITY_SPECS: &[QueryCapabilitySpec] = &[
 			"workspace",
 			"profile",
 			"rules",
+			"presets",
+			"default_rules",
 			"inline_rules",
 			"file",
 			"report",
@@ -343,6 +353,18 @@ const QUERY_CAPABILITY_SPECS: &[QueryCapabilitySpec] = &[
 		projection: false,
 		paginated: true,
 		example: "rules.check profile:agent file:\"src/**\" limit:20",
+	},
+	QueryCapabilitySpec {
+		name: "rules.presets",
+		category: "rules",
+		read_only: true,
+		mcp_tool: "code_moniker_rules",
+		fields: &[],
+		required_fields: &[],
+		positionals: 0,
+		projection: false,
+		paginated: false,
+		example: "rules.presets",
 	},
 	QueryCapabilitySpec {
 		name: "rules.applicable",
@@ -446,6 +468,24 @@ const QUERY_CAPABILITY_SPECS: &[QueryCapabilitySpec] = &[
 		projection: false,
 		paginated: false,
 		example: "graph.corridor from:\"code+moniker://...\" to:\"code+moniker://...\" relation:calls shape:callable",
+	},
+	QueryCapabilitySpec {
+		name: "graph.snapshot",
+		category: "graph",
+		read_only: true,
+		mcp_tool: "code_moniker_query",
+		fields: &[
+			"workspace",
+			"path",
+			"max_symbols",
+			"max_edges",
+			"include_non_navigable",
+		],
+		required_fields: &[],
+		positionals: 0,
+		projection: false,
+		paginated: false,
+		example: "graph.snapshot path:\"src/**\"",
 	},
 	QueryCapabilitySpec {
 		name: "identity.children",
@@ -664,6 +704,10 @@ fn query_constraints(name: &str) -> &'static [&'static str] {
 			"relation requires 1..16 non-blank values of at most 64 characters",
 			"the matched semantic scope, including endpoints, must not exceed max_symbols",
 		],
+		"graph.snapshot" => &[
+			"returns one generation-bound snapshot with no partial result",
+			"exceeding max_symbols or max_edges fails cleanly with a typed budget error",
+		],
 		_ => &[],
 	}
 }
@@ -680,6 +724,7 @@ fn query_field_type(name: &str) -> &'static str {
 		| "include_internal"
 		| "include_text"
 		| "named_only"
+		| "default_rules"
 		| "report"
 		| "orphan"
 		| "include_done"
@@ -723,6 +768,9 @@ fn query_field_default(verb: &str, name: &str) -> Option<&'static str> {
 		("graph.corridor", "max_symbols") => Some("256"),
 		("graph.corridor", "max_edges") => Some("1024"),
 		("graph.corridor", "min_coverage") => Some("100"),
+		("graph.snapshot", "max_symbols") => Some("150000"),
+		("graph.snapshot", "max_edges") => Some("1000000"),
+		("graph.snapshot", "include_non_navigable") => Some("true"),
 		("rules.check", "report") => Some("true"),
 		("change.context", "max_items") => Some("20"),
 		("notes", "action") => Some("list"),
@@ -766,6 +814,8 @@ fn query_field_allowed(verb: &str, name: &str) -> Option<&'static str> {
 		("graph.path" | "graph.corridor", "max_depth") => Some("0..64"),
 		("graph.path" | "graph.corridor", "max_symbols") => Some("1..100000"),
 		("graph.path" | "graph.corridor", "max_edges") => Some("1..500000"),
+		("graph.snapshot", "max_symbols") => Some("1..500000"),
+		("graph.snapshot", "max_edges") => Some("1..2000000"),
 		("graph.path" | "graph.corridor", "min_coverage") => Some("0..100"),
 		("notes", "action") => Some("list|get|create|update|transition|delete"),
 		("notes", "kind") => Some("note|todo|gotcha|request"),
@@ -871,12 +921,33 @@ fn validate_query_request(request: &QueryRequest) -> Result<(), QueryError> {
 			));
 		}
 	}
+	if let Query::GraphSnapshot(query) = &request.query {
+		query.validate_limits().map_err(|error| {
+			QueryError::new(
+				"invalid_graph_limits",
+				format!(
+					"{}={} is outside the supported graph snapshot bounds",
+					error.field, error.value
+				),
+			)
+		})?;
+		if request.page.cursor.is_some() {
+			return Err(QueryError::new(
+				"graph_snapshot_not_paginated",
+				"graph.snapshot returns one complete generation-bound snapshot; narrow path/workspace instead of using a cursor",
+			));
+		}
+	}
 	Ok(())
 }
 
 pub const MAX_GRAPH_DEPTH: usize = 64;
 pub const MAX_GRAPH_SYMBOLS: usize = 100_000;
 pub const MAX_GRAPH_EDGES: usize = 500_000;
+pub const DEFAULT_GRAPH_SNAPSHOT_SYMBOLS: usize = 150_000;
+pub const MAX_GRAPH_SNAPSHOT_SYMBOLS: usize = 500_000;
+pub const DEFAULT_GRAPH_SNAPSHOT_EDGES: usize = 1_000_000;
+pub const MAX_GRAPH_SNAPSHOT_EDGES: usize = 2_000_000;
 pub const MAX_GRAPH_SCOPE_VALUES: usize = 16;
 pub const MAX_GRAPH_SCOPE_VALUE_CHARS: usize = 256;
 pub const MAX_GRAPH_RELATIONS: usize = 16;
@@ -943,6 +1014,7 @@ pub enum Query {
 	ViewRead(ViewReadQuery),
 	RulesList(RulesListQuery),
 	RulesCheck(RulesCheckQuery),
+	RulesPresets,
 	RulesApplicable(RulesApplicableQuery),
 	ChangeReview(ChangeReviewQuery),
 	DiffImpactCompare(DiffImpactCompareQuery),
@@ -950,6 +1022,7 @@ pub enum Query {
 	SymbolGraph(SymbolGraphQuery),
 	GraphPath(GraphPathQuery),
 	GraphCorridor(GraphCorridorQuery),
+	GraphSnapshot(GraphSnapshotQuery),
 	IdentityChildren(IdentityChildrenQuery),
 	IdentityGraph(IdentityGraphQuery),
 	MetricsCoupling(MetricsCouplingQuery),
@@ -972,6 +1045,7 @@ impl Query {
 			Self::ViewRead(_) => "view.read",
 			Self::RulesList(_) => "rules.list",
 			Self::RulesCheck(_) => "rules.check",
+			Self::RulesPresets => "rules.presets",
 			Self::RulesApplicable(_) => "rules.applicable",
 			Self::ChangeReview(_) => "change.review",
 			Self::DiffImpactCompare(_) => "diff-impact.compare",
@@ -979,6 +1053,7 @@ impl Query {
 			Self::SymbolGraph(_) => "symbol.graph",
 			Self::GraphPath(_) => "graph.path",
 			Self::GraphCorridor(_) => "graph.corridor",
+			Self::GraphSnapshot(_) => "graph.snapshot",
 			Self::IdentityChildren(_) => "identity.children",
 			Self::IdentityGraph(_) => "identity.graph",
 			Self::MetricsCoupling(_) => "metrics.coupling",
@@ -994,6 +1069,7 @@ impl Query {
 				| Self::WorkspaceStatus
 				| Self::SyntaxParse(_)
 				| Self::DiffImpactCompare(_)
+				| Self::RulesPresets
 		)
 	}
 }
@@ -1183,6 +1259,10 @@ pub struct RulesListQuery {
 	pub workspace: Option<String>,
 	pub profile: Option<String>,
 	pub rules: Option<String>,
+	#[serde(default)]
+	pub presets: Vec<String>,
+	#[serde(default)]
+	pub default_rules: Option<bool>,
 	pub lang: Vec<String>,
 	pub severity: Vec<String>,
 }
@@ -1195,6 +1275,10 @@ pub struct RulesCheckQuery {
 	pub workspace: Option<String>,
 	pub profile: Option<String>,
 	pub rules: Option<String>,
+	#[serde(default)]
+	pub presets: Vec<String>,
+	#[serde(default)]
+	pub default_rules: Option<bool>,
 	pub file: Vec<String>,
 	pub report: bool,
 }
@@ -1507,6 +1591,65 @@ fn graph_relations_schema(
 	schema.array().min_items = Some(1);
 	schema.array().max_items = Some(16);
 	schema.into()
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct GraphSnapshotQuery {
+	#[serde(default)]
+	pub workspace: Option<String>,
+	#[serde(default)]
+	pub path: Vec<String>,
+	#[serde(default = "default_graph_snapshot_max_symbols")]
+	#[cfg_attr(feature = "schema", schemars(range(min = 1, max = 500000)))]
+	pub max_symbols: usize,
+	#[serde(default = "default_graph_snapshot_max_edges")]
+	#[cfg_attr(feature = "schema", schemars(range(min = 1, max = 2000000)))]
+	pub max_edges: usize,
+	#[serde(default = "default_graph_snapshot_include_non_navigable")]
+	pub include_non_navigable: bool,
+}
+
+fn default_graph_snapshot_max_symbols() -> usize {
+	DEFAULT_GRAPH_SNAPSHOT_SYMBOLS
+}
+
+fn default_graph_snapshot_max_edges() -> usize {
+	DEFAULT_GRAPH_SNAPSHOT_EDGES
+}
+
+fn default_graph_snapshot_include_non_navigable() -> bool {
+	true
+}
+
+impl Default for GraphSnapshotQuery {
+	fn default() -> Self {
+		Self {
+			workspace: None,
+			path: Vec::new(),
+			max_symbols: DEFAULT_GRAPH_SNAPSHOT_SYMBOLS,
+			max_edges: DEFAULT_GRAPH_SNAPSHOT_EDGES,
+			include_non_navigable: true,
+		}
+	}
+}
+
+impl GraphSnapshotQuery {
+	fn validate_limits(&self) -> Result<(), GraphLimitError> {
+		if !(1..=MAX_GRAPH_SNAPSHOT_SYMBOLS).contains(&self.max_symbols) {
+			return Err(GraphLimitError {
+				field: "max_symbols",
+				value: self.max_symbols,
+			});
+		}
+		if !(1..=MAX_GRAPH_SNAPSHOT_EDGES).contains(&self.max_edges) {
+			return Err(GraphLimitError {
+				field: "max_edges",
+				value: self.max_edges,
+			});
+		}
+		Ok(())
+	}
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
@@ -1874,6 +2017,7 @@ pub enum QueryResult {
 	ViewRead(ViewReadResult),
 	RulesList(RulesListResult),
 	RulesCheck(RulesCheckResult),
+	RulesPresets(RulesPresetsResult),
 	RulesApplicable(Box<RulesApplicableResult>),
 	ChangeReview(Box<ChangeReviewResult>),
 	DiffImpact(Box<DiffImpactResult>),
@@ -1881,6 +2025,7 @@ pub enum QueryResult {
 	SymbolGraph(Box<SymbolGraphResult>),
 	GraphPath(Box<GraphPathResult>),
 	GraphCorridor(Box<GraphCorridorResult>),
+	GraphSnapshot(Box<GraphSnapshotResult>),
 	IdentityChildren(IdentityChildrenResult),
 	IdentityGraph(Box<IdentityGraphResult>),
 	MetricsCoupling(Box<MetricsCouplingResult>),
@@ -2036,6 +2181,47 @@ pub struct GraphPathSearchStats {
 	pub depth_limit_reached: bool,
 	pub symbol_limit_reached: bool,
 	pub edge_limit_reached: bool,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct GraphSnapshotNode {
+	pub id: String,
+	pub uri: String,
+	pub file: String,
+	pub name: String,
+	pub kind: String,
+	pub shape: String,
+	pub root: String,
+	pub visibility: String,
+	pub line_range: Option<(u32, u32)>,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct GraphSnapshotEdge {
+	pub source: u32,
+	pub target: u32,
+	pub kind: String,
+	pub count: u32,
+}
+
+#[derive(Clone, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct GraphSnapshotProvenance {
+	pub symbols: usize,
+	pub resolved_references: usize,
+	pub outside_scope: usize,
+	pub indirect_references_excluded: usize,
+	pub unmapped_sources: usize,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct GraphSnapshotResult {
+	pub nodes: Vec<GraphSnapshotNode>,
+	pub edges: Vec<GraphSnapshotEdge>,
+	pub provenance: GraphSnapshotProvenance,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
@@ -2971,6 +3157,30 @@ pub struct RulesListResult {
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct PresetFeatureDto {
+	pub name: String,
+	pub summary: String,
+	pub default_enabled: bool,
+	pub languages: Vec<String>,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct PresetDto {
+	pub name: String,
+	pub summary: String,
+	pub languages: Vec<String>,
+	pub features: Vec<PresetFeatureDto>,
+}
+
+#[derive(Clone, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct RulesPresetsResult {
+	pub presets: Vec<PresetDto>,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct RuleDto {
 	pub root: String,
 	pub id: String,
@@ -3502,6 +3712,8 @@ fn build_query(op: &str, fields: FieldBag) -> Result<Query, QueryParseError> {
 			workspace: fields.one("workspace"),
 			profile: fields.one("profile"),
 			rules: fields.one("rules"),
+			presets: fields.many("presets"),
+			default_rules: fields.bool("default_rules")?,
 			lang: fields.many("lang"),
 			severity: fields.many("severity"),
 		}),
@@ -3510,9 +3722,12 @@ fn build_query(op: &str, fields: FieldBag) -> Result<Query, QueryParseError> {
 			workspace: fields.one("workspace"),
 			profile: fields.one("profile"),
 			rules: fields.one("rules"),
+			presets: fields.many("presets"),
+			default_rules: fields.bool("default_rules")?,
 			file: fields.many("file"),
 			report: fields.bool("report")?.unwrap_or(true),
 		}),
+		"rules.presets" => Query::RulesPresets,
 		"rules.applicable" => Query::RulesApplicable(RulesApplicableQuery {
 			workspace: fields.one("workspace"),
 			focus: fields
@@ -3543,6 +3758,7 @@ fn build_query(op: &str, fields: FieldBag) -> Result<Query, QueryParseError> {
 		"symbol.graph" => Query::SymbolGraph(symbol_graph_query(&fields)?),
 		"graph.path" => Query::GraphPath(graph_path_query(&fields)?),
 		"graph.corridor" => Query::GraphCorridor(graph_corridor_query(&fields)?),
+		"graph.snapshot" => Query::GraphSnapshot(graph_snapshot_query(&fields)?),
 		"identity.children" => Query::IdentityChildren(identity_children_query(&fields)?),
 		"identity.graph" => Query::IdentityGraph(identity_graph_query(&fields)?),
 		"metrics.coupling" => Query::MetricsCoupling(MetricsCouplingQuery {
@@ -3986,6 +4202,27 @@ fn graph_corridor_query(fields: &FieldBag) -> Result<GraphCorridorQuery, QueryPa
 	Ok(query)
 }
 
+fn graph_snapshot_query(fields: &FieldBag) -> Result<GraphSnapshotQuery, QueryParseError> {
+	let query = GraphSnapshotQuery {
+		workspace: fields.one("workspace"),
+		path: fields.many("path"),
+		max_symbols: fields
+			.usize("max_symbols")?
+			.unwrap_or(DEFAULT_GRAPH_SNAPSHOT_SYMBOLS),
+		max_edges: fields
+			.usize("max_edges")?
+			.unwrap_or(DEFAULT_GRAPH_SNAPSHOT_EDGES),
+		include_non_navigable: fields.bool("include_non_navigable")?.unwrap_or(true),
+	};
+	query
+		.validate_limits()
+		.map_err(|error| QueryParseError::InvalidValue {
+			key: error.field.to_string(),
+			value: error.value.to_string(),
+		})?;
+	Ok(query)
+}
+
 fn validate_graph_query(limits: GraphLimits) -> Result<(), QueryParseError> {
 	limits
 		.validate()
@@ -4044,6 +4281,7 @@ pub fn format_query_response_projected(response: &QueryResponse, projection: &[S
 			format_rules_list_rows(&mut out, result);
 		}
 		QueryResult::RulesCheck(result) => format_rules_check(&mut out, result),
+		QueryResult::RulesPresets(result) => format_rules_presets(&mut out, result),
 		QueryResult::RulesApplicable(result) => format_rules_applicable(&mut out, result),
 		QueryResult::ChangeReview(result) => format_change_review(&mut out, result),
 		QueryResult::DiffImpact(result) => format_diff_impact(&mut out, result),
@@ -4051,6 +4289,7 @@ pub fn format_query_response_projected(response: &QueryResponse, projection: &[S
 		QueryResult::SymbolGraph(result) => format_symbol_graph(&mut out, result),
 		QueryResult::GraphPath(result) => format_graph_path(&mut out, result),
 		QueryResult::GraphCorridor(result) => format_graph_corridor(&mut out, result),
+		QueryResult::GraphSnapshot(result) => format_graph_snapshot(&mut out, result),
 		QueryResult::IdentityChildren(result) => format_identity_children(&mut out, result),
 		QueryResult::IdentityGraph(result) => format_identity_graph(&mut out, result),
 		QueryResult::MetricsCoupling(result) => format_metrics_coupling(&mut out, result),
@@ -4671,6 +4910,46 @@ fn format_notes(out: &mut String, result: &NotesResult) {
 			"result: no notes match this workspace and the selected filters"
 		);
 	}
+}
+
+fn format_rules_presets(out: &mut String, result: &RulesPresetsResult) {
+	let _ = writeln!(out, "presets: {}", result.presets.len());
+	for preset in &result.presets {
+		let _ = writeln!(
+			out,
+			"- {} [{}] {}",
+			preset.name,
+			preset.languages.join(","),
+			preset.summary
+		);
+		for feature in &preset.features {
+			let default_label = if feature.default_enabled {
+				"default"
+			} else {
+				"optional"
+			};
+			let _ = writeln!(
+				out,
+				"  - {} ({default_label}) [{}] {}",
+				feature.name,
+				feature.languages.join(","),
+				feature.summary
+			);
+		}
+	}
+}
+
+fn format_graph_snapshot(out: &mut String, result: &GraphSnapshotResult) {
+	let _ = writeln!(
+		out,
+		"snapshot: nodes={} edges={} resolved_references={} outside_scope={} indirect_references_excluded={} unmapped_sources={}",
+		result.nodes.len(),
+		result.edges.len(),
+		result.provenance.resolved_references,
+		result.provenance.outside_scope,
+		result.provenance.indirect_references_excluded,
+		result.provenance.unmapped_sources
+	);
 }
 
 fn format_rules_list_rows(out: &mut String, result: &RulesListResult) {
@@ -5572,12 +5851,14 @@ mod tests {
 			}),
 			"rules.list" => serialized_fields(RulesListQuery::default()),
 			"rules.check" => serialized_fields(RulesCheckQuery::default()),
+			"rules.presets" => Vec::new(),
 			"rules.applicable" => serialized_fields(RulesApplicableQuery::default()),
 			"change.review" => serialized_fields(ChangeReviewQuery::default()),
 			"change.context" => serialized_fields(ChangeContextQuery::default()),
 			"symbol.graph" => serialized_fields(SymbolGraphQuery::default()),
 			"graph.path" => serialized_fields(GraphPathQuery::default()),
 			"graph.corridor" => serialized_fields(GraphCorridorQuery::default()),
+			"graph.snapshot" => serialized_fields(GraphSnapshotQuery::default()),
 			"identity.children" => serialized_fields(IdentityChildrenQuery::default()),
 			"identity.graph" => serialized_fields(IdentityGraphQuery::default()),
 			"metrics.coupling" => serialized_fields(MetricsCouplingQuery::default()),
@@ -6456,6 +6737,77 @@ mod tests {
 		.expect("query");
 		assert_eq!(query.consistency, Consistency::RefreshIfStale);
 		assert_eq!(query.page.limit, 50);
+	}
+
+	#[test]
+	fn parses_graph_snapshot_and_rules_presets_contracts() {
+		let snapshot = parse_query(
+			"graph.snapshot path:\"src/**\" max_symbols:1000 max_edges:5000 include_non_navigable:false",
+		)
+		.expect("graph.snapshot query");
+		match snapshot.query {
+			Query::GraphSnapshot(query) => {
+				assert_eq!(query.path, vec!["src/**"]);
+				assert_eq!(query.max_symbols, 1000);
+				assert_eq!(query.max_edges, 5000);
+				assert!(!query.include_non_navigable);
+			}
+			other => panic!("unexpected query {other:?}"),
+		}
+		assert!(parse_query("graph.snapshot max_symbols:0").is_err());
+		assert!(parse_query("graph.snapshot max_symbols:500001").is_err());
+		assert!(parse_query("graph.snapshot max_edges:2000001").is_err());
+
+		let mut with_cursor =
+			QueryRequest::new(Query::GraphSnapshot(GraphSnapshotQuery::default()));
+		with_cursor.page.cursor = Some(QueryCursor::new(1, None));
+		assert_eq!(
+			with_cursor.validate().unwrap_err().code,
+			"graph_snapshot_not_paginated"
+		);
+
+		let mut with_client_page_limit =
+			QueryRequest::new(Query::GraphSnapshot(GraphSnapshotQuery::default()));
+		with_client_page_limit.page.limit = 200;
+		assert!(with_client_page_limit.validate().is_ok());
+
+		let defaults: Query =
+			serde_json::from_value(serde_json::json!({ "op": "graph_snapshot" })).unwrap();
+		assert_eq!(
+			defaults,
+			Query::GraphSnapshot(GraphSnapshotQuery {
+				workspace: None,
+				path: Vec::new(),
+				max_symbols: DEFAULT_GRAPH_SNAPSHOT_SYMBOLS,
+				max_edges: DEFAULT_GRAPH_SNAPSHOT_EDGES,
+				include_non_navigable: true,
+			})
+		);
+
+		let presets = parse_query("rules.presets").expect("rules.presets query");
+		assert_eq!(presets.query, Query::RulesPresets);
+		assert!(!presets.query.requires_workspace_snapshot());
+
+		let listed =
+			parse_query("rules.list presets:[modern-web:js,modern-web:perf] default_rules:false")
+				.expect("rules.list presets");
+		match listed.query {
+			Query::RulesList(query) => {
+				assert_eq!(query.presets, vec!["modern-web:js", "modern-web:perf"]);
+				assert_eq!(query.default_rules, Some(false));
+			}
+			other => panic!("unexpected query {other:?}"),
+		}
+
+		let checked = parse_query("rules.check presets:modern-web:js default_rules:true")
+			.expect("rules.check presets");
+		match checked.query {
+			Query::RulesCheck(query) => {
+				assert_eq!(query.presets, vec!["modern-web:js"]);
+				assert_eq!(query.default_rules, Some(true));
+			}
+			other => panic!("unexpected query {other:?}"),
+		}
 	}
 
 	#[test]

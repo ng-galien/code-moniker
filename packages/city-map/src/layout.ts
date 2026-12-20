@@ -12,6 +12,7 @@ import type { Analysis } from "./model.js";
 import {
   placeBuildings,
   parcelBoundary,
+  seedOffset,
   streetBackbone,
   streetRouter,
   type Building,
@@ -27,8 +28,12 @@ interface District extends SimulationNodeDatum {
 interface Road extends SimulationLinkDatum<District> {
   weight: number;
 }
+export interface LayoutOptions {
+  /** Optional prior layout for cross-revision continuity when live refreshes arrive. */
+  previousLayout?: CityLayout;
+}
 export interface CityLayout {
-  version: 2;
+  version: 3;
   districts: Array<{
     id: string;
     x: number;
@@ -42,6 +47,8 @@ export interface CityLayout {
     source: string;
     target: string;
     weight: number;
+    forwardWeight: number;
+    reverseWeight: number;
     gatewaySource: string;
     gatewayTarget: string;
     points: Point[];
@@ -51,10 +58,11 @@ export interface CityLayout {
   localStreetCandidates: number;
   isolated: string[];
 }
-/** Reproducible community-force layout; coordinates are not calibrated distances. */
+/** Reproducible community-force layout with deterministic URI-hash seeding and optional prior hints. */
 export function layoutCity(
   analysis: Analysis,
   algorithm = "louvain",
+  options: LayoutOptions = {},
 ): CityLayout {
   const partition = analysis.partitions.find((p) => p.algorithm === algorithm);
   if (!partition) throw new Error(`Unknown partition: ${algorithm}`);
@@ -73,18 +81,84 @@ export function layoutCity(
     .filter((n) => !linked.has(n.id))
     .map((n) => n.id);
   const districts: District[] = partition.communities
-    .filter((c) => c.members.some((id) => linked.has(id)))
+    .filter(
+      (c) => algorithm === "packages" || c.members.some((id) => linked.has(id)),
+    )
     .map((c) => ({
       id: c.id,
       radius: 2.3 * Math.sqrt(c.members.length) + 3,
-      members: c.members,
+      members: c.members.filter(
+        (id) => algorithm === "packages" || linked.has(id),
+      ),
     }));
+  const previous = options.previousLayout;
+  const prevDistrictById = new Map(
+    (previous?.districts ?? []).map((d) => [d.id, d]),
+  );
+  const prevBuildingById = new Map(
+    (previous?.buildings ?? []).map((b) => [b.id, b]),
+  );
+  const matchedPrevDistrict = new Map<
+    string,
+    CityLayout["districts"][number]
+  >();
+  if (previous?.districts.length) {
+    const prevMemberSets = previous.districts.map((d) => ({
+      district: d,
+      set: new Set(d.members),
+    }));
+    const claimed = new Set<string>();
+    for (const d of districts) {
+      const exact = prevDistrictById.get(d.id);
+      if (exact && !claimed.has(exact.id)) {
+        matchedPrevDistrict.set(d.id, exact);
+        claimed.add(exact.id);
+      }
+    }
+    for (const d of districts) {
+      if (matchedPrevDistrict.has(d.id)) continue;
+      let best: CityLayout["districts"][number] | undefined;
+      let bestScore = 0.25;
+      for (const candidate of prevMemberSets) {
+        if (claimed.has(candidate.district.id)) continue;
+        let overlap = 0;
+        for (const m of d.members) if (candidate.set.has(m)) overlap++;
+        if (!overlap) continue;
+        const union = d.members.length + candidate.set.size - overlap;
+        const score = overlap / Math.max(1, union);
+        if (score > bestScore) {
+          bestScore = score;
+          best = candidate.district;
+        }
+      }
+      if (best) {
+        matchedPrevDistrict.set(d.id, best);
+        claimed.add(best.id);
+      }
+    }
+  }
+  const spread = Math.max(
+    18,
+    districts.reduce((s, d) => s + d.radius, 0) * 0.45,
+  );
+  for (const d of districts) {
+    const prior = matchedPrevDistrict.get(d.id);
+    const seed = prior ? { x: prior.x, z: prior.z } : seedOffset(d.id, spread);
+    d.x = seed.x;
+    d.y = seed.z;
+  }
   const byNode = new Map(
     districts.flatMap((d) => d.members.map((id) => [id, d.id] as const)),
   );
   const aggregated = new Map<
     string,
-    { source: string; target: string; weight: number }
+    {
+      source: string;
+      target: string;
+      weight: number;
+      forwardWeight: number;
+      reverseWeight: number;
+    }
   >();
   for (const e of analysis.graph.edges) {
     const a = byNode.get(e.source),
@@ -96,8 +170,12 @@ export function layoutCity(
       source: source!,
       target: target!,
       weight: 0,
+      forwardWeight: 0,
+      reverseWeight: 0,
     };
     row.weight += e.weight;
+    if (a === source) row.forwardWeight += e.weight;
+    else row.reverseWeight += e.weight;
     aggregated.set(key, row);
   }
   const roads = [...aggregated.values()].sort(
@@ -106,6 +184,7 @@ export function layoutCity(
   );
   const radius = new Map(districts.map((d) => [d.id, d.radius]));
   const edges: Road[] = roads.map((r) => ({ ...r }));
+  const warmStart = matchedPrevDistrict.size > 0;
   const simulation = forceSimulation(districts)
     .stop()
     .force(
@@ -114,7 +193,7 @@ export function layoutCity(
     )
     .force(
       "collision",
-      forceCollide<District>((d) => d.radius + 2).iterations(4),
+      forceCollide<District>((d) => d.radius + 4).iterations(4),
     )
     .force(
       "links",
@@ -124,14 +203,15 @@ export function layoutCity(
           (l) =>
             radius.get((l.source as District).id)! +
             radius.get((l.target as District).id)! +
-            10 +
+            14 +
             25 / (1 + Math.log1p(l.weight)),
         )
         .strength((l) => Math.min(0.5, 0.04 * Math.log1p(l.weight))),
     )
     .force("x", forceX(0).strength(0.12))
     .force("y", forceY(0).strength(0.12));
-  simulation.tick(240);
+  if (warmStart) simulation.alpha(0.35).tick(120);
+  else simulation.tick(240);
   simulation.stop();
   const districtById = new Map(districts.map((d) => [d.id, d]));
   const internals = new Map<string, Connection[]>();
@@ -175,13 +255,27 @@ export function layoutCity(
     p.x /= gatewayWeights.get(id)!;
     p.z /= gatewayWeights.get(id)!;
   }
+  const symbolCounts = new Map(
+    analysis.graph.nodes.map((n) => [n.id, n.symbolCount ?? 1]),
+  );
   const locals = new Map<string, Building[]>();
   for (const d of districts) {
+    const prior = matchedPrevDistrict.get(d.id);
+    const localSeeds = prior
+      ? new Map(
+          d.members.flatMap((id) => {
+            const b = prevBuildingById.get(id);
+            return b ? [[id, { x: b.x - prior.x, z: b.z - prior.z }] as const] : [];
+          }),
+        )
+      : undefined;
     const members = placeBuildings(
       d.members,
       neighbors,
       internals.get(d.id) ?? [],
       gatewayDirections,
+      symbolCounts,
+      localSeeds,
     );
     locals.set(d.id, members);
     d.radius = Math.max(
@@ -195,7 +289,7 @@ export function layoutCity(
   // Recompute collision radii after the internal geography has reserved its actual area.
   simulation.force(
     "collision",
-    forceCollide<District>((d) => d.radius + 3).iterations(5),
+    forceCollide<District>((d) => d.radius + 5).iterations(5),
   );
   simulation.force(
     "links",
@@ -205,11 +299,11 @@ export function layoutCity(
         (l) =>
           radius.get((l.source as District).id)! +
           radius.get((l.target as District).id)! +
-          12,
+          16,
       )
       .strength(0.05),
   );
-  simulation.alpha(1).tick(200);
+  simulation.alpha(warmStart ? 0.35 : 1).tick(warmStart ? 100 : 200);
   simulation.stop();
   // A final non-overlap pass is deterministic, with no reliance on simulation convergence.
   const settled: District[] = [];
@@ -223,12 +317,12 @@ export function layoutCity(
       settled.some(
         (other) =>
           Math.hypot(d.x! - other.x!, d.y! - other.y!) <
-          d.radius + other.radius + 2,
+          d.radius + other.radius + 5,
       )
     ) {
       attempt++;
-      d.x = x + 2 * Math.sqrt(attempt) * Math.cos(attempt * 2.399963229728653);
-      d.y = y + 2 * Math.sqrt(attempt) * Math.sin(attempt * 2.399963229728653);
+      d.x = x + 2.5 * Math.sqrt(attempt) * Math.cos(attempt * 2.399963229728653);
+      d.y = y + 2.5 * Math.sqrt(attempt) * Math.sin(attempt * 2.399963229728653);
     }
     settled.push(d);
   }
@@ -238,6 +332,7 @@ export function layoutCity(
   const right = Math.max(0, ...districts.map((d) => d.x! + d.radius)),
     columns = Math.max(1, Math.ceil(Math.sqrt(isolated.length) * 0.6));
   isolated.forEach((id, i) => {
+    if (algorithm === "packages") return;
     buildings.push({
       id,
       x: right + 16 + (i % columns) * 2,
@@ -261,9 +356,7 @@ export function layoutCity(
       points: [] as Point[],
     };
   });
-  for (const r of [...routedRoads]
-    .sort((a, b) => b.weight - a.weight)
-    .slice(0, 80)) {
+  for (const r of [...routedRoads].sort((a, b) => b.weight - a.weight)) {
     r.points = route(
       buildingsById.get(r.gatewaySource)!,
       buildingsById.get(r.gatewayTarget)!,
@@ -273,15 +366,13 @@ export function layoutCity(
   const backbone = [...internals.values()]
     .flatMap(streetBackbone)
     .sort((a, b) => b.weight - a.weight || a.source.localeCompare(b.source));
-  const streets = backbone
-    .slice(0, 1200)
-    .map((e) => ({
-      ...e,
-      points: route(buildingsById.get(e.source)!, buildingsById.get(e.target)!),
-    }));
+  const streets = backbone.map((e) => ({
+    ...e,
+    points: route(buildingsById.get(e.source)!, buildingsById.get(e.target)!),
+  }));
   unrouted += streets.filter((s) => !s.points.length).length;
   return {
-    version: 2,
+    version: 3,
     districts: districts.map((d) => ({
       id: d.id,
       x: d.x!,

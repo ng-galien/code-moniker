@@ -1,12 +1,13 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use code_moniker_check::{IndexedCheckWorkspace, RuleSetRequest};
+use code_moniker_check::{DefaultRulesSelection, IndexedCheckWorkspace, RuleSetRequest};
 use code_moniker_core::core::shape::{Shape, shape_of};
 use code_moniker_query::{
-	FileErrorDto, Page, QueryError, QueryResponse, QueryResult, RuleApplicabilityDto, RuleDto,
-	RuleReportDto, RulesApplicableQuery, RulesApplicableResult, RulesCheckResult,
-	RulesCheckRootResult, RulesCheckVerdict, RulesListResult, SymbolGraphFocus, ViolationDto,
+	FileErrorDto, Page, PresetDto, PresetFeatureDto, QueryError, QueryResponse, QueryResult,
+	RuleApplicabilityDto, RuleDto, RuleReportDto, RulesApplicableQuery, RulesApplicableResult,
+	RulesCheckResult, RulesCheckRootResult, RulesCheckVerdict, RulesListResult, RulesPresetsResult,
+	SymbolGraphFocus, ViolationDto,
 };
 use code_moniker_workspace::snapshot::WorkspaceSnapshot;
 use code_moniker_workspace::source::{LocalResourceCache, MEMORY_SOURCE_ROOT};
@@ -78,6 +79,8 @@ pub(crate) fn rules_list_response(
 		let rules_path = resolve_rules_path(response.config_root, request.rules.as_deref());
 		let specs = RuleSetRequest::with_rules(rules_path, DEFAULT_SCHEME)
 			.with_project_root(response.config_root)
+			.with_presets(request.presets.clone())
+			.with_default_rules(DefaultRulesSelection::from_override(request.default_rules))
 			.with_profile(request.profile.clone())
 			.compiled_specs_for_langs(requested_langs)
 			.map_err(|err| QueryError::new("rules_compile_failed", err.to_string()))?;
@@ -139,6 +142,8 @@ pub(crate) fn rules_applicable_response(
 			workspace: query.workspace,
 			profile: query.profile,
 			rules: query.rules,
+			presets: Vec::new(),
+			default_rules: None,
 			filters: RulesListFilters {
 				langs: vec![language.clone()],
 				severities: Vec::new(),
@@ -294,6 +299,8 @@ pub(crate) fn rules_check_response(
 			workspace: &workspace,
 			profile: request.profile.clone(),
 			rules: request.rules.as_deref(),
+			presets: &request.presets,
+			default_rules: request.default_rules,
 			files: &request.files,
 			report: request.report,
 		})?);
@@ -332,6 +339,40 @@ pub(crate) fn rules_check_response(
 			skip_reasons,
 		}),
 		next_cursor: paged.next_cursor,
+	})
+}
+
+pub(crate) fn rules_presets_response() -> Result<QueryResponse, QueryError> {
+	let presets = code_moniker_check::builtin_presets()
+		.iter()
+		.map(|preset| PresetDto {
+			name: preset.name.to_string(),
+			summary: preset.summary.to_string(),
+			languages: preset
+				.languages
+				.iter()
+				.map(|lang| (*lang).to_string())
+				.collect(),
+			features: preset
+				.features
+				.iter()
+				.map(|feature| PresetFeatureDto {
+					name: feature.name.to_string(),
+					summary: feature.summary.to_string(),
+					default_enabled: feature.default_enabled,
+					languages: feature
+						.languages
+						.iter()
+						.map(|lang| (*lang).to_string())
+						.collect(),
+				})
+				.collect(),
+		})
+		.collect();
+	Ok(QueryResponse {
+		generation: None,
+		result: QueryResult::RulesPresets(RulesPresetsResult { presets }),
+		next_cursor: None,
 	})
 }
 

@@ -276,9 +276,11 @@ fn apply_query_volume_profile(query: &mut Query, output: AgentOutputOptions) {
 		| Query::SymbolUsages(_)
 		| Query::RulesList(_)
 		| Query::RulesCheck(_)
+		| Query::RulesPresets
 		| Query::RulesApplicable(_)
 		| Query::ChangeReview(_)
 		| Query::DiffImpactCompare(_)
+		| Query::GraphSnapshot(_)
 		| Query::IdentityGraph(_)
 		| Query::MetricsCoupling(_)
 		| Query::Notes(_) => {}

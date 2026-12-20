@@ -15,11 +15,15 @@ import type {
 	QueryCursor,
 	QueryResult,
 	DiffImpactCompareFile,
+	GraphSnapshotResult,
 	SymbolDetailResult,
 	SymbolGraphResult,
 	SymbolListResult,
 	SymbolUsagesResult,
 	SyntaxTreeResult,
+	RulesCheckResult,
+	RulesListResult,
+	RulesPresetsResult,
 	UsageDirection,
 	WorkspaceEventDto,
 	WorkspaceGeneration,
@@ -98,6 +102,35 @@ export interface IdentityGraphOptions {
 	minCount?: number;
 }
 
+export interface GraphSnapshotOptions {
+	workspace?: string | null;
+	path?: string[];
+	maxSymbols?: number;
+	maxEdges?: number;
+	includeNonNavigable?: boolean;
+}
+
+export interface RulesListOptions {
+	workspace?: string | null;
+	profile?: string | null;
+	rules?: string | null;
+	presets?: string[];
+	defaultRules?: boolean | null;
+	language?: string[];
+	severity?: string[];
+}
+
+export interface RulesCheckOptions {
+	workspace?: string | null;
+	profile?: string | null;
+	rules?: string | null;
+	presets?: string[];
+	defaultRules?: boolean | null;
+	inlineRules?: string[];
+	file?: string[];
+	report?: boolean;
+}
+
 export interface DiffImpactCompareOptions {
 	scope: string;
 	project?: string | null;
@@ -139,6 +172,7 @@ export class CodeMonikerClient {
 	readonly sources: SourceSetClient;
 	readonly symbols: SymbolsClient;
 	readonly graph: GraphClient;
+	readonly rules: RulesClient;
 	readonly syntax: SyntaxClient;
 	readonly diffImpact: DiffImpactClient;
 	readonly events: EventsClient;
@@ -151,6 +185,7 @@ export class CodeMonikerClient {
 		this.sources = new SourceSetClient(this);
 		this.symbols = new SymbolsClient(this);
 		this.graph = new GraphClient(this);
+		this.rules = new RulesClient(this);
 		this.syntax = new SyntaxClient(this);
 		this.diffImpact = new DiffImpactClient(this);
 		this.events = new EventsClient(this);
@@ -403,6 +438,77 @@ export class GraphClient {
 				min_count: options.minCount ?? 1,
 			},
 			"identity_graph",
+			queryOptions,
+		);
+	}
+
+	snapshot(
+		options: GraphSnapshotOptions = {},
+		queryOptions?: QueryOptions,
+	): Promise<QueryPage<GraphSnapshotResult>> {
+		return this.client.queryPage(
+			{
+				op: "graph_snapshot",
+				workspace: options.workspace ?? null,
+				path: options.path ?? [],
+				max_symbols: options.maxSymbols ?? 150_000,
+				max_edges: options.maxEdges ?? 1_000_000,
+				include_non_navigable: options.includeNonNavigable ?? true,
+			},
+			"graph_snapshot",
+			queryOptions,
+		);
+	}
+}
+
+export class RulesClient {
+	constructor(private readonly client: CodeMonikerClient) {}
+
+	presets(queryOptions?: QueryOptions): Promise<RulesPresetsResult> {
+		return this.client.queryData(
+			{ op: "rules_presets" },
+			"rules_presets",
+			queryOptions,
+		);
+	}
+
+	list(
+		options: RulesListOptions = {},
+		queryOptions?: QueryOptions,
+	): Promise<QueryPage<RulesListResult>> {
+		return this.client.queryPage(
+			{
+				op: "rules_list",
+				workspace: options.workspace ?? null,
+				profile: options.profile ?? null,
+				rules: options.rules ?? null,
+				presets: options.presets ?? [],
+				default_rules: options.defaultRules ?? null,
+				lang: options.language ?? [],
+				severity: options.severity ?? [],
+			},
+			"rules_list",
+			queryOptions,
+		);
+	}
+
+	check(
+		options: RulesCheckOptions = {},
+		queryOptions?: QueryOptions,
+	): Promise<QueryPage<RulesCheckResult>> {
+		return this.client.queryPage(
+			{
+				op: "rules_check",
+				inline_rules: options.inlineRules ?? [],
+				workspace: options.workspace ?? null,
+				profile: options.profile ?? null,
+				rules: options.rules ?? null,
+				presets: options.presets ?? [],
+				default_rules: options.defaultRules ?? null,
+				file: options.file ?? [],
+				report: options.report ?? true,
+			},
+			"rules_check",
 			queryOptions,
 		);
 	}

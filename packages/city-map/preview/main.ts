@@ -1,298 +1,745 @@
-import * as THREE from "three";
-import { OrbitControls } from "three/addons/controls/OrbitControls.js";
-import { createCityScene } from "../src/three.js";
-import type { Analysis } from "../src/model.js";
+import {
+  createCityViewport,
+  type CityBuildingSelection,
+  type CityConnectionSelection,
+  type CityDistrictSummary,
+  type CityViewportSnapshot,
+} from "../src/viewport.js";
+import type { Lens } from "../src/index.js";
 import "./style.css";
 
 const el = (id: string) => document.getElementById(id)!;
+const number = (n: number) => n.toLocaleString("fr-FR");
+const short = (s: string) =>
+  s.replace(/\(.*$/, "").replace(/^__cb_/, "callback ");
+const text = (tag: string, value: string, className = "") => {
+  const e = document.createElement(tag);
+  e.textContent = value;
+  e.className = className;
+  return e;
+};
+const pressed = (selector: string, attribute: string, value: string) =>
+  document
+    .querySelectorAll<HTMLButtonElement>(selector)
+    .forEach((b) =>
+      b.setAttribute(
+        "aria-pressed",
+        String(b.getAttribute(attribute) === value),
+      ),
+    );
+
 async function main() {
   const response = await fetch("/data.json");
   if (!response.ok) throw new Error((await response.json()).error);
-  const data = await response.json(),
-    analysis: Analysis = data.analysis;
-  const container = el("viewport");
-  const renderer = new THREE.WebGLRenderer({ antialias: true });
-  renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
-  container.append(renderer.domElement);
-  const tooltip = document.createElement("div");
-  tooltip.className = "building-tooltip";
-  tooltip.setAttribute("role", "tooltip");
-  tooltip.hidden = true;
-  const tooltipTitle = document.createElement("strong"),
-    tooltipKind = document.createElement("span"),
-    tooltipStats = document.createElement("p"),
-    tooltipFile = document.createElement("small"),
-    tooltipHint = document.createElement("small");
-  tooltipHint.textContent = "Cliquer pour explorer les relations";
-  tooltipHint.className = "tooltip-hint";
-  tooltip.append(
-    tooltipKind,
-    tooltipTitle,
-    tooltipStats,
-    tooltipFile,
-    tooltipHint,
+  const capture = await response.json();
+  const graph = capture.graph;
+  if (!graph?.nodes || !graph?.edges)
+    throw new Error("La capture ne contient pas de graphe exploitable.");
+  const provenance = capture.provenance ?? {};
+  const packages = new Map<string, { id: string; name: string; manifest: string }>(
+    (graph.packages ?? []).map(
+      (p: { id: string; name: string; manifest: string }) => [p.id, p],
+    ),
   );
-  container.append(tooltip);
-  const nodeById = new Map(analysis.graph.nodes.map((n) => [n.id, n]));
-  const neighborhood = new Map<string, Set<string>>(),
-    incomingCounts = new Map<string, number>();
-  for (const e of analysis.graph.edges) {
-    if (e.source === e.target) continue;
-    for (const [a, b] of [
-      [e.source, e.target],
-      [e.target, e.source],
-    ]) {
-      if (!neighborhood.has(a!)) neighborhood.set(a!, new Set());
-      neighborhood.get(a!)!.add(b!);
-    }
-    incomingCounts.set(
-      e.target,
-      (incomingCounts.get(e.target) ?? 0) + e.weight,
-    );
+  if (capture.pending || !packages.size) {
+    (el("grouping") as HTMLSelectElement).value = "communities";
   }
-  const scene = new THREE.Scene();
-  scene.background = new THREE.Color("#141a1b");
-  scene.add(new THREE.HemisphereLight(0xe1eeee, 0x344139, 2.5));
-  const light = new THREE.DirectionalLight(0xfff2d8, 2);
-  light.position.set(-20, 50, 20);
-  scene.add(light);
-  const camera = new THREE.OrthographicCamera(-60, 60, 60, -60, 0.1, 5000);
-  const controls = new OrbitControls(camera, renderer.domElement);
-  controls.enableDamping = !matchMedia("(prefers-reduced-motion: reduce)")
-    .matches;
-  controls.maxPolarAngle = Math.PI / 2.1;
-  let city = createCityScene(analysis, "louvain", data.layouts?.louvain),
-    links: THREE.LineSegments | undefined;
-  scene.add(city.group);
-  const matrix = new THREE.Matrix4(),
-    positions = new Map<string, THREE.Vector3>();
-  function fit() {
-    city.mesh.computeBoundingBox();
-    const bounds = new THREE.Box3().setFromObject(city.group);
-    const center = bounds.getCenter(new THREE.Vector3()),
-      size = bounds.getSize(new THREE.Vector3());
-    const aspect = container.clientWidth / container.clientHeight,
-      span = Math.max(size.x, size.z, 5);
-    camera.position.copy(center).add(new THREE.Vector3(span, span * 1.5, span));
-    camera.lookAt(center);
-    camera.updateMatrixWorld();
-    camera.zoom = 1;
-    let halfHeight = 1;
-    for (const x of [bounds.min.x, bounds.max.x])
-      for (const y of [bounds.min.y, bounds.max.y])
-        for (const z of [bounds.min.z, bounds.max.z]) {
-          const corner = new THREE.Vector3(x, y, z).applyMatrix4(
-            camera.matrixWorldInverse,
-          );
-          halfHeight = Math.max(
-            halfHeight,
-            Math.abs(corner.y),
-            Math.abs(corner.x) / aspect,
-          );
-        }
-    halfHeight *= 1.15;
-    camera.left = -halfHeight * aspect;
-    camera.right = halfHeight * aspect;
-    camera.top = halfHeight;
-    camera.bottom = -halfHeight;
-    camera.updateProjectionMatrix();
-    controls.target.copy(center);
-    controls.update();
-  }
-  function clearLinks() {
-    if (links) {
-      scene.remove(links);
-      links.geometry.dispose();
-      (links.material as THREE.Material).dispose();
-      links = undefined;
-    }
-  }
-  function update() {
-    tooltip.hidden = true;
-    const algorithm = (el("algorithm") as HTMLSelectElement).value;
-    clearLinks();
-    scene.remove(city.group);
-    city.dispose();
-    city = createCityScene(analysis, algorithm, data.layouts?.[algorithm]);
-    scene.add(city.group);
-    positions.clear();
-    city.nodeByInstance.forEach((id, i) => {
-      city.mesh.getMatrixAt(i, matrix);
-      positions.set(id, new THREE.Vector3().setFromMatrixPosition(matrix));
-    });
-    const p = analysis.partitions.find((p) => p.algorithm === algorithm)!;
-    el("metrics").replaceChildren();
-    for (const [label, value] of [
-      ["Symboles", analysis.graph.nodes.length.toLocaleString("fr")],
-      ["Groupes", p.communities.length.toLocaleString("fr")],
-      ["Sans lien observé", p.metrics.isolatedNodes.toLocaleString("fr")],
-      ["Modularité", p.metrics.modularity.toFixed(3)],
-      [
-        "Liens internes",
-        p.metrics.internalWeightRatio === null
-          ? "—"
-          : `${Math.round(p.metrics.internalWeightRatio * 100)} %`,
-      ],
-    ]) {
-      const row = document.createElement("div");
-      row.className = "metric";
-      const name = document.createElement("span"),
-        number = document.createElement("strong");
-      name.textContent = String(label);
-      number.textContent = String(value);
-      row.append(name, number);
-      el("metrics").append(row);
-    }
-    el("selected").textContent = "Sélectionner un bâtiment";
-    el("detail").textContent =
-      "Chaque bâtiment représente un symbole de l’index.";
-    el("relations").textContent = "";
-    el("roads").textContent =
-      `${city.roadsShown} / ${city.layout.roads.length} artères · ${city.layout.streets.filter((s) => s.points.length > 1).length} / ${city.layout.localStreetCandidates} voies locales · ${city.layout.unrouted} tracés non résolus. Les croisements ne créent pas de dépendance. Zone à part : ${city.layout.isolated.length} symboles sans lien observé.`;
-    fit();
-  }
-  const ray = new THREE.Raycaster(),
-    pointer = new THREE.Vector2();
-  let downX = 0,
-    downY = 0;
-  let hoverFrame = 0;
-  function hideTooltip() {
-    if (hoverFrame) cancelAnimationFrame(hoverFrame);
-    hoverFrame = 0;
-    tooltip.hidden = true;
-    renderer.domElement.style.cursor = "grab";
-  }
-  renderer.domElement.addEventListener("pointerleave", hideTooltip);
-  controls.addEventListener("start", hideTooltip);
-  window.addEventListener("keydown", (e) => {
-    if (e.key === "Escape") hideTooltip();
-  });
-  function showHovered(e: PointerEvent) {
-    if (hoverFrame) cancelAnimationFrame(hoverFrame);
-    if (e.buttons) {
-      hideTooltip();
-      return;
-    }
-    const clientX = e.clientX,
-      clientY = e.clientY;
-    hoverFrame = requestAnimationFrame(() => {
-      hoverFrame = 0;
-      const rect = renderer.domElement.getBoundingClientRect();
-      pointer.set(
-        ((clientX - rect.left) / rect.width) * 2 - 1,
-        (-(clientY - rect.top) / rect.height) * 2 + 1,
-      );
-      ray.setFromCamera(pointer, camera);
-      const hit = ray.intersectObjects(city.pickable)[0];
-      if (hit?.instanceId === undefined) {
-        hideTooltip();
-        return;
-      }
-      const id = city.nodeByInstance[hit.instanceId]!,
-        node = nodeById.get(id)!;
-      tooltipKind.textContent = node.kind ?? "Symbole";
-      tooltipTitle.textContent = node.label;
-      tooltipStats.textContent = `${neighborhood.get(id)?.size ?? 0} voisins · ${incomingCounts.get(id) ?? 0} références entrantes`;
-      tooltipFile.textContent = node.file ?? "";
-      tooltip.hidden = false;
-      const width = tooltip.offsetWidth,
-        height = tooltip.offsetHeight;
-      tooltip.style.left = `${Math.max(8, Math.min(clientX - rect.left + 18, rect.width - width - 8))}px`;
-      tooltip.style.top = `${Math.max(8, Math.min(clientY - rect.top + 18, rect.height - height - 8))}px`;
-      renderer.domElement.style.cursor = "pointer";
-    });
-  }
-  renderer.domElement.addEventListener("pointermove", showHovered);
-  renderer.domElement.addEventListener("pointerup", showHovered);
-  renderer.domElement.addEventListener("pointerdown", (e) => {
-    downX = e.clientX;
-    downY = e.clientY;
-  });
-  renderer.domElement.addEventListener("click", (e) => {
-    if (Math.hypot(e.clientX - downX, e.clientY - downY) > 5) return;
-    const rect = renderer.domElement.getBoundingClientRect();
-    pointer.set(
-      ((e.clientX - rect.left) / rect.width) * 2 - 1,
-      (-(e.clientY - rect.top) / rect.height) * 2 + 1,
-    );
-    ray.setFromCamera(pointer, camera);
-    const hit = ray.intersectObjects(city.pickable)[0];
-    if (hit?.instanceId === undefined) return;
-    const id = city.nodeByInstance[hit.instanceId]!,
-      node = analysis.graph.nodes.find((n) => n.id === id)!;
-    const isolated = new Set(city.layout.isolated);
-    city.nodeByInstance.forEach((nodeId, i) =>
-      city.mesh.setColorAt(
-        i,
-        new THREE.Color(
-          nodeId === id
-            ? "#d8b774"
-            : isolated.has(nodeId)
-              ? "#52625e"
-              : "#a1b5b0",
-        ),
-      ),
-    );
-    city.mesh.instanceColor!.needsUpdate = true;
-    const related = analysis.graph.edges.filter(
-      (edge) => edge.source === id || edge.target === id,
-    );
-    el("selected").textContent = node.label;
-    const building = city.layout.buildings.find((b) => b.id === id)!;
-    el("detail").textContent =
-      `${node.kind ?? "symbole"} · ${node.file ?? ""}${building.gateway ? " · Communication interquartiers" : ""}`;
-    const aggregate = new Map<string, number>();
-    for (const edge of related) {
-      const other = edge.source === id ? edge.target : edge.source;
-      aggregate.set(other, (aggregate.get(other) ?? 0) + edge.weight);
-    }
-    el("relations").replaceChildren();
-    const summary = document.createElement("p");
-    summary.textContent = `${aggregate.size} voisins · ${related.length} références · ${Math.min(aggregate.size, 200)} relations affichées`;
-    el("relations").append(summary);
-    clearLinks();
-    const points: THREE.Vector3[] = [],
-      neighbors = [...aggregate].sort((a, b) => b[1] - a[1]);
-    for (const [other, weight] of neighbors.slice(0, 200)) {
-      if (positions.has(other))
-        points.push(positions.get(id)!, positions.get(other)!);
-    }
-    links = new THREE.LineSegments(
-      new THREE.BufferGeometry().setFromPoints(points),
-      new THREE.LineBasicMaterial({
-        color: 0xc9ad74,
-        transparent: true,
-        opacity: 0.65,
+
+  let lens: Lens = "all";
+  let activeTab = "districts";
+  let detailTab = "relations";
+  let districtFocus: string | undefined;
+  let listLimit = 30;
+  let currentBuilding: CityBuildingSelection | null = null;
+  let currentConnection: CityConnectionSelection | null = null;
+  let currentDistrict: CityDistrictSummary | null = null;
+  let annotationTarget: { moniker: string; title: string } | undefined;
+  let annotationRequest = 0;
+  const drafts = new Map<string, { title: string; body: string }>();
+
+  const container = el("viewport");
+  document
+    .querySelector("header")!
+    .append(document.querySelector(".search-wrap")!);
+  const panel = document.querySelector("aside")!;
+  panel.hidden = true;
+  const expandPanel = (expanded: boolean) => {
+    panel.classList.toggle("expanded", expanded);
+    el("panel-expand").setAttribute("aria-expanded", String(expanded));
+    el("panel-expand").textContent = expanded
+      ? "Réduire la fiche"
+      : "Détails & annotations";
+  };
+  const showPanel = (expanded = false) => {
+    expandPanel(expanded);
+    panel.hidden = false;
+  };
+  const layers = el("map-layers");
+  const setLayers = (open: boolean) => {
+    layers.hidden = !open;
+    el("layers-toggle").setAttribute("aria-expanded", String(open));
+  };
+  el("layers-toggle").onclick = () => setLayers(layers.hidden);
+
+  function stats(target: string, rows: Array<[string, number | string]>) {
+    el(target).replaceChildren(
+      ...rows.map(([label, value]) => {
+        const row = text("div", "", "stat");
+        row.append(
+          text("strong", typeof value === "number" ? number(value) : value),
+          text("small", label),
+        );
+        return row;
       }),
     );
-    scene.add(links);
-    for (const [other, weight] of neighbors.slice(0, 12)) {
-      const row = document.createElement("div");
-      row.textContent = `${analysis.graph.nodes.find((n) => n.id === other)?.label ?? other} · ${weight}`;
-      el("relations").append(row);
+  }
+  function row(
+    title: string,
+    subtitle: string,
+    count: number | string,
+    action: () => void,
+    index?: number,
+  ) {
+    const button = document.createElement("button");
+    button.className = "inventory-row";
+    if (index !== undefined)
+      button.append(
+        text("span", String(index + 1).padStart(2, "0"), "row-number"),
+      );
+    const copy = text("span", "", "row-copy");
+    copy.append(text("strong", title), text("small", subtitle));
+    button.append(copy, text("span", String(count), "row-weight"));
+    button.onclick = action;
+    return button;
+  }
+  function more(target: HTMLElement, total: number, refresh: () => void) {
+    if (total > listLimit) {
+      const b = text(
+        "button",
+        `Afficher la suite (${total - listLimit})`,
+        "more-button",
+      );
+      b.onclick = () => {
+        listLimit += 30;
+        refresh();
+      };
+      target.append(b);
+    }
+  }
+
+  const noteTitle = el("annotation-title") as HTMLInputElement;
+  const noteBody = el("annotation-body") as HTMLTextAreaElement;
+  function annotation(key?: unknown, title = "") {
+    if (annotationTarget)
+      drafts.set(annotationTarget.moniker, {
+        title: noteTitle.value,
+        body: noteBody.value,
+      });
+    annotationTarget = key
+      ? {
+          moniker: `code+moniker://workspace/navigation/${encodeURIComponent("city-map:" + JSON.stringify(key))}`,
+          title,
+        }
+      : undefined;
+    el("annotation-target").textContent =
+      title || "Sélectionner un fichier, une dalle ou un lien pour commenter.";
+    el("annotation-form").hidden = !annotationTarget;
+    const draft = annotationTarget && drafts.get(annotationTarget.moniker);
+    noteTitle.value = draft?.title ?? "";
+    noteBody.value = draft?.body ?? "";
+    el("annotation-list").replaceChildren();
+    el("annotation-status").textContent =
+      "Conservées dans les notes Code Moniker du dépôt.";
+    annotationRequest++;
+  }
+  async function loadNotes(all = false) {
+    const request = ++annotationRequest;
+    const moniker = annotationTarget?.moniker;
+    el("annotation-status").textContent = "Lecture des notes du dépôt…";
+    try {
+      const res = await fetch("/api/notes");
+      const result = await res.json();
+      if (!res.ok) throw new Error(result.error);
+      if (request !== annotationRequest) return;
+      const notes = result.rows.filter(
+        (n: { moniker: string }) => all || n.moniker === moniker,
+      );
+      el("annotation-list").replaceChildren(
+        ...notes.map(
+          (n: { title: string; body: string; moniker: string; id: string }) => {
+            const item = text("article", "", "annotation-item");
+            item.append(
+              text("strong", n.title),
+              text("p", n.body),
+              text(
+                "small",
+                `${n.id} · ${decodeURIComponent(n.moniker.split("/navigation/")[1] ?? n.moniker)}`,
+              ),
+            );
+            return item;
+          },
+        ),
+      );
+      el("annotation-status").textContent =
+        `${notes.length} annotation(s) · ${result.storage}`;
+    } catch (error) {
+      if (request === annotationRequest)
+        el("annotation-status").textContent =
+          `Lecture impossible : ${String(error)}`;
+    }
+  }
+  el("annotation-all").onclick = () => void loadNotes(true);
+  el("annotation-form").onsubmit = async (e) => {
+    e.preventDefault();
+    if (!annotationTarget) return;
+    const target = annotationTarget;
+    const submit = el("annotation-form").querySelector("button")!;
+    submit.disabled = true;
+    el("annotation-status").textContent =
+      "Enregistrement dans les notes Code Moniker…";
+    try {
+      const res = await fetch("/api/notes", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          moniker: target.moniker,
+          title: noteTitle.value,
+          body: `${noteBody.value}\n\nCible City Map : ${target.title}\nCapture : ${provenance.capturedAt ?? "inconnue"} · filtre : ${lens}`,
+        }),
+      });
+      const result = await res.json();
+      if (!res.ok) throw new Error(result.error);
+      drafts.delete(target.moniker);
+      if (annotationTarget?.moniker === target.moniker) {
+        noteTitle.value = "";
+        noteBody.value = "";
+        await loadNotes();
+      }
+    } catch (error) {
+      el("annotation-status").textContent = `Non enregistré : ${String(error)}`;
+    } finally {
+      submit.disabled = false;
+    }
+  };
+
+  function updateCirculationUi(state: CityViewportSnapshot) {
+    el("circulation-controls").hidden = !currentBuilding && !currentConnection;
+    const button = el("circulation-toggle") as HTMLButtonElement;
+    button.disabled = !state.circulation.available;
+    button.setAttribute("aria-pressed", String(state.circulation.active));
+    button.textContent = state.circulation.active
+      ? "Arrêter la circulation"
+      : "Animer les liens";
+    el("circulation-status").textContent = state.circulation.active
+      ? `${state.circulation.shown} tracés animés${state.circulation.omitted ? ` · ${state.circulation.omitted} hors budget` : ""} · illustration, sans télémétrie.`
+      : state.circulation.available
+        ? `${state.circulation.available} tracés dirigés · animation illustrative.`
+        : "Aucun tracé avec une direction attestée pour cette sélection.";
+  }
+
+  function renderInventory() {
+    const state = viewport.getState();
+    const target = el("inventory");
+    target.replaceChildren();
+    if (activeTab === "districts") {
+      const districts = viewport.getDistricts();
+      const focused = districts.find((d) => d.id === districtFocus);
+      if (focused) {
+        el("inventory-note").textContent =
+          `${focused.name} · ${focused.members.length} fichiers`;
+        target.append(
+          row("← Tous les quartiers", "Retour à la liste", "", () => {
+            districtFocus = undefined;
+            renderInventory();
+            viewport.resetView();
+          }),
+        );
+        for (const id of focused.members.slice(0, listLimit)) {
+          const u = viewport.getComponent(id);
+          if (!u) continue;
+          target.append(
+            row(short(u.label), u.kind ?? "fichier", u.members.length, () =>
+              viewport.selectBuilding(id, true),
+            ),
+          );
+        }
+        more(target, focused.members.length, renderInventory);
+      } else {
+        el("inventory-note").textContent =
+          state.options.grouping === "packages"
+            ? "Noms des manifestes Cargo/npm. Tous leurs fichiers sont conservés."
+            : "Communautés calculées sur le graphe des relations observées.";
+        const maxCount = Math.max(1, districts[0]?.members.length ?? 1);
+        districts.forEach((d) => {
+          const b = row(
+            d.name,
+            `${d.members.length} fichiers · ${d.directory ?? "composition calculée"}`,
+            "↗",
+            () => {
+              districtFocus = d.id;
+              viewport.selectDistrict(d.id, true);
+              showPanel();
+              renderInventory();
+            },
+          );
+          const bar = text("i", "", "row-bar");
+          bar.style.width = `${(100 * d.members.length) / maxCount}%`;
+          b.querySelector(".row-copy")!.append(bar);
+          target.append(b);
+        });
+      }
+    } else if (activeTab === "isolates") {
+      const inv = viewport.getIsolateInventory();
+      const ids = [...inv.disconnected, ...inv.filteredOnly];
+      const filteredSet = new Set(inv.filteredOnly.map((u) => u.id));
+      el("inventory-note").textContent =
+        `${inv.disconnected.length} sans connexion intercomposant · ${inv.filteredOnly.length} déconnectés par ce filtre.`;
+      for (const u of ids.slice(0, listLimit)) {
+        target.append(
+          row(
+            short(u.label),
+            filteredSet.has(u.id)
+              ? "Connexions exclues par le filtre"
+              : `${u.internalReferences} références internes`,
+            u.members.length,
+            () => viewport.selectBuilding(u.id, true),
+          ),
+        );
+      }
+      more(target, ids.length, renderInventory);
+      if (!ids.length)
+        target.append(
+          text("p", "Tous les composants ont une connexion observée.", "empty"),
+        );
+    } else {
+      const cycles = viewport.getCycles();
+      el("inventory-note").textContent =
+        "Groupes mutuellement atteignables dans le graphe agrégé.";
+      cycles.forEach((cycle, i) =>
+        target.append(
+          row(
+            cycle
+              .slice(0, 2)
+              .map((id) => short(viewport.getComponent(id)?.label ?? id))
+              .join(" ↔ "),
+            `${cycle.length} composants mutuellement atteignables`,
+            "↗",
+            () => viewport.selectCycle(cycle),
+            i,
+          ),
+        ),
+      );
+      if (!cycles.length)
+        target.append(
+          text("p", "Aucun cycle intercomposant dans ce filtre.", "empty"),
+        );
+    }
+  }
+
+  function renderSelection() {
+    el("connection-choices").replaceChildren();
+    if (currentConnection) {
+      const routes = currentConnection.routes;
+      el("selected").textContent =
+        routes.length === 1
+          ? `${routes[0]!.sourceLabel} ${routes[0]!.kind === "selection" ? "→" : "—"} ${routes[0]!.targetLabel}`
+          : `${routes.length} tracés superposés`;
+      el("selected-kind").textContent =
+        routes.length === 1 && routes[0]!.kind === "artery"
+          ? "ARTÈRE AGRÉGÉE"
+          : "RELATIONS OBSERVÉES";
+      el("selected-file").textContent =
+        "Source et cible repérées sur la carte.";
+      const edges = routes.flatMap((r) => r.edges);
+      stats("selection-stats", [
+        ["tracés", routes.length],
+        ["relations", edges.length],
+        ["occurrences", currentConnection.totalOccurrences],
+      ]);
+      el("selection-note").textContent =
+        "Une artère agrège les relations entre deux quartiers. Une superposition ne crée pas de dépendance.";
+      el("focus").hidden = false;
+      el("focus").textContent = "Voir les extrémités";
+      document.querySelector<HTMLElement>(
+        "[aria-label='Détail du composant']",
+      )!.hidden = true;
+      const target = el("relations");
+      target.replaceChildren(
+        ...edges
+          .slice(0, listLimit)
+          .map((e) =>
+            row(
+              `${viewport.getComponent(e.source)?.file ?? e.source} → ${viewport.getComponent(e.target)?.file ?? e.target}`,
+              e.kind,
+              e.weight,
+              () => viewport.selectBuilding(e.source, true),
+            ),
+          ),
+      );
+      more(target, edges.length, renderSelection);
+      return;
+    }
+    if (!currentBuilding) return;
+    const b = currentBuilding;
+    el("focus").hidden = false;
+    el("focus").textContent = "Centrer le bâtiment";
+    document.querySelector<HTMLElement>(
+      "[aria-label='Détail du composant']",
+    )!.hidden = false;
+    el("selected").textContent = short(b.component.label);
+    el("selected-kind").textContent =
+      `${b.component.generated ? "Généré · " : ""}${b.package?.name ?? "Sans manifeste"}`;
+    el("selected-file").textContent =
+      b.component.file ?? "Source non renseignée";
+    stats("selection-stats", [
+      ["membres", b.members.length],
+      ["voisins", b.relations.length],
+      ["entrantes", b.inbound],
+      ["sortantes", b.outbound],
+      ["hors package", b.externalNeighbors],
+      ["publics", b.publicSymbols],
+    ]);
+    el("selection-note").textContent = b.disconnected
+      ? `Pas de connexion intercomposant dans cette capture (${b.component.internalReferences} références internes).`
+      : b.filteredOnly
+        ? "Aucune connexion dans ce filtre. Revenir à Ensemble pour les afficher."
+        : `Bleu : sortant → · ardoise : entrant ←. ${b.component.internalReferences} références internes.`;
+    const target = el("relations");
+    target.replaceChildren();
+    if (detailTab === "members") {
+      for (const n of b.members.slice(0, listLimit)) {
+        target.append(
+          row(n.label, n.kind ?? "symbole", "", () => {
+            el("selection-note").textContent =
+              `${n.label} · ${n.kind ?? "symbole"} · ${n.uri ?? n.file ?? ""}`;
+          }),
+        );
+      }
+      more(target, b.members.length, renderSelection);
+    } else {
+      for (const r of b.relations.slice(0, listLimit)) {
+        target.append(
+          row(
+            r.label,
+            `${r.incoming ? `← ${r.incoming}  ` : ""}${r.outgoing ? `→ ${r.outgoing}` : ""} · ${r.kinds.join(", ")}`,
+            r.incoming + r.outgoing,
+            () => viewport.selectBuilding(r.id),
+          ),
+        );
+      }
+      if (!b.relations.length)
+        target.append(text("p", "Aucune relation dans ce filtre.", "empty"));
+      more(target, b.relations.length, renderSelection);
+    }
+  }
+
+  const viewport = createCityViewport(container, {
+    capture,
+    grouping: (el("grouping") as HTMLSelectElement).value as
+      | "packages"
+      | "communities",
+    lens,
+    resolution: Number((el("resolution") as HTMLSelectElement).value),
+    showRoutes: (el("routes") as HTMLInputElement).checked,
+    showEnvironment: (el("environment") as HTMLInputElement).checked,
+    workerFactory: () =>
+      new Worker(new URL("./topology.worker.ts", import.meta.url), {
+        type: "module",
+      }),
+    onStateChange(state) {
+      el("loading").hidden = state.status !== "computing";
+      if (state.status === "error") {
+        el("error").hidden = false;
+        el("error").textContent = state.error ?? "Erreur de calcul.";
+      } else {
+        el("error").hidden = true;
+      }
+      const named = state.options.grouping === "packages";
+      (el("resolution") as HTMLSelectElement).disabled = named;
+      el("resolution-label").hidden = named;
+      el("mode-pan").setAttribute(
+        "aria-pressed",
+        String(state.options.gestureMode === "pan"),
+      );
+      el("mode-rotate").setAttribute(
+        "aria-pressed",
+        String(state.options.gestureMode === "rotate"),
+      );
+      el("plan").setAttribute(
+        "aria-pressed",
+        String(state.options.viewMode === "plan"),
+      );
+      el("navigation-help").textContent =
+        `${state.options.gestureMode === "pan" ? "Glisser pour déplacer" : "Glisser pour tourner"} · molette : zoom`;
+      stats("metrics", [
+        ["fichiers", state.stats.files],
+        ["quartiers", state.stats.districts],
+        ["sans lien", state.stats.disconnected + state.stats.filteredOnly],
+        ["cycles", state.stats.cycles],
+      ]);
+      el("map-summary").textContent =
+        `${number(state.stats.symbols)} symboles → ${state.stats.files} fichiers · ${number(state.stats.retainedReferences)} références`;
+      el("evidence").textContent =
+        `${number(state.stats.symbols)} symboles · ${state.stats.foldedSymbols} regroupés · ${number(state.stats.totalReferences - state.stats.retainedReferences)} hors filtre`;
+      el("render-status").textContent =
+        `${state.stats.roadsShown}/${state.stats.roadsTotal} artères · ${state.stats.streetsShown} voies · ${state.stats.unrouted} échecs`;
+      updateCirculationUi(state);
+      if (state.status === "ready" && !currentBuilding && !currentConnection) {
+        renderInventory();
+      }
+    },
+    onSelectBuilding(sel) {
+      currentBuilding = sel;
+      currentConnection = null;
+      if (!sel) {
+        if (!currentDistrict) {
+          el("overview").hidden = false;
+          el("selection").hidden = true;
+          el("clear").hidden = true;
+          el("inspector-label").textContent = "EXPLORER";
+          annotation();
+        }
+        return;
+      }
+      currentDistrict = null;
+      listLimit = 30;
+      showPanel();
+      annotation(
+        ["file", sel.component.root ?? provenance.root, sel.component.file ?? sel.id],
+        sel.component.file ?? sel.component.label,
+      );
+      panel.scrollTop = 0;
+      el("overview").hidden = true;
+      el("selection").hidden = false;
+      el("clear").hidden = false;
+      el("inspector-label").textContent = "COMPOSANT";
+      renderSelection();
+    },
+    onSelectConnection(sel) {
+      currentConnection = sel;
+      if (!sel) return;
+      currentBuilding = null;
+      currentDistrict = null;
+      listLimit = 30;
+      showPanel();
+      annotation(
+        [
+          "relations",
+          provenance.root,
+          sel.routes.map((r) => [r.kind, r.source, r.target]),
+        ],
+        sel.routes.map((r) => `${r.sourceLabel} → ${r.targetLabel}`).join(" ; "),
+      );
+      el("overview").hidden = true;
+      el("selection").hidden = false;
+      el("clear").hidden = false;
+      el("inspector-label").textContent = "VOIES ET LIENS";
+      renderSelection();
+    },
+    onSelectDistrict(dist) {
+      currentDistrict = dist;
+      if (!dist) return;
+      districtFocus = dist.id;
+      showPanel();
+      annotation(["package", provenance.root, dist.id], dist.name);
+      el("overview").hidden = false;
+      el("selection").hidden = true;
+      el("clear").hidden = false;
+      el("inspector-label").textContent = "QUARTIER";
+      renderInventory();
+    },
+  });
+
+  el("explorer").onclick = () => {
+    viewport.clearSelection();
+    panel.hidden = false;
+    expandPanel(true);
+    renderInventory();
+  };
+  el("panel-expand").onclick = () =>
+    expandPanel(!panel.classList.contains("expanded"));
+  el("panel-close").onclick = () => {
+    viewport.setCirculation(false);
+    panel.hidden = true;
+  };
+  el("mode-pan").onclick = () => viewport.setOptions({ gestureMode: "pan" });
+  el("mode-rotate").onclick = () =>
+    viewport.setOptions({ gestureMode: "rotate" });
+  el("zoom-in").onclick = () => viewport.zoomBy(1.3);
+  el("zoom-out").onclick = () => viewport.zoomBy(1 / 1.3);
+  el("reset").onclick = () => {
+    districtFocus = undefined;
+    viewport.resetView();
+  };
+  el("plan").onclick = () => {
+    const mode =
+      viewport.getState().options.viewMode === "plan" ? "3d" : "plan";
+    viewport.setOptions({ viewMode: mode });
+  };
+  el("routes").onchange = () =>
+    viewport.setOptions({
+      showRoutes: (el("routes") as HTMLInputElement).checked,
+    });
+  el("environment").onchange = () =>
+    viewport.setOptions({
+      showEnvironment: (el("environment") as HTMLInputElement).checked,
+    });
+  el("clear").onclick = () => viewport.clearSelection();
+  el("focus").onclick = () => {
+    if (currentConnection) {
+      const ids = [
+        ...new Set(
+          currentConnection.routes.flatMap((r) =>
+            r.edges.flatMap((e) => [e.source, e.target]),
+          ),
+        ),
+      ];
+      viewport.focusIds(ids);
+    } else if (currentBuilding) {
+      viewport.focusIds([currentBuilding.id]);
+    }
+  };
+  el("circulation-toggle").onclick = () =>
+    viewport.setCirculation(!viewport.getState().circulation.active);
+
+  document.querySelectorAll<HTMLButtonElement>("[data-lens]").forEach((b) => {
+    b.onclick = () => {
+      lens = b.dataset.lens as Lens;
+      pressed("[data-lens]", "data-lens", lens);
+      viewport.setOptions({ lens });
+    };
+  });
+  document.querySelectorAll<HTMLButtonElement>("[data-tab]").forEach((b) => {
+    b.onclick = () => {
+      activeTab = b.dataset.tab!;
+      listLimit = 30;
+      districtFocus = undefined;
+      pressed("[data-tab]", "data-tab", activeTab);
+      renderInventory();
+    };
+  });
+  document.querySelectorAll<HTMLButtonElement>("[data-detail]").forEach((b) => {
+    b.onclick = () => {
+      detailTab = b.dataset.detail!;
+      listLimit = 30;
+      pressed("[data-detail]", "data-detail", detailTab);
+      renderSelection();
+    };
+  });
+  el("resolution").onchange = () =>
+    viewport.setOptions({
+      resolution: Number((el("resolution") as HTMLSelectElement).value),
+    });
+  el("grouping").onchange = () =>
+    viewport.setOptions({
+      grouping: (el("grouping") as HTMLSelectElement).value as
+        | "packages"
+        | "communities",
+    });
+
+  const search = el("search") as HTMLInputElement;
+  search.oninput = () => {
+    const q = search.value.trim();
+    const target = el("search-results");
+    target.replaceChildren();
+    if (!q) {
+      target.hidden = true;
+      return;
+    }
+    const results = viewport.search(q, 30);
+    target.hidden = false;
+    target.append(text("p", `${results.length} résultat(s)`, "note"));
+    for (const item of results) {
+      const b = text("button", "", "search-result");
+      b.append(
+        text("strong", item.label),
+        text(
+          "small",
+          item.isMemberMatch
+            ? `Membre : ${item.matchLabel}`
+            : (item.file ?? ""),
+        ),
+      );
+      b.onclick = () => {
+        viewport.selectBuilding(item.id, true);
+        target.hidden = true;
+        search.value = "";
+      };
+      target.append(b);
+    }
+  };
+  search.addEventListener("keydown", (e) => {
+    if (e.key === "Enter")
+      (
+        el("search-results").querySelector("button") as HTMLButtonElement | null
+      )?.click();
+  });
+
+  const coverage = el("coverage") as HTMLDialogElement;
+  el("coverage-button").onclick = el("explain").onclick = () =>
+    coverage.open ? coverage.close() : coverage.show();
+  el("close-coverage").onclick = () => coverage.close();
+  const dl = document.createElement("dl");
+  for (const [k, v] of [
+    ["Périmètre", provenance.path?.join(", ") || "Dépôt indexé"],
+    [
+      "Capture",
+      provenance.capturedAt
+        ? new Date(provenance.capturedAt).toLocaleString("fr-FR")
+        : "Inconnue",
+    ],
+    ["Génération", String(provenance.generation ?? "inconnue")],
+    [
+      "Références",
+      String(provenance.resolvedReferences ?? graph.edges.length),
+    ],
+    ["Indirectes exclues", String(provenance.indirectReferencesExcluded ?? "—")],
+    ["Hors périmètre", String(provenance.outsideScope ?? "—")],
+    ["Sources ambiguës", String(provenance.unmappedSources ?? "—")],
+  ]) {
+    dl.append(text("dt", k!), text("dd", v!));
+  }
+  el("coverage-content").append(dl);
+  el("scope").textContent = provenance.path?.length
+    ? `Périmètre : ${provenance.path.join(", ")}`
+    : `Dépôt indexé · ${packages.size} manifestes`;
+
+  document.addEventListener("pointerdown", (e) => {
+    if (!(e.target as HTMLElement).closest(".search-wrap"))
+      el("search-results").hidden = true;
+    if (!(e.target as HTMLElement).closest("#map-layers, #layers-toggle"))
+      setLayers(false);
+    if (
+      coverage.open &&
+      !(e.target as HTMLElement).closest(
+        "#coverage, #coverage-button, #explain",
+      )
+    )
+      coverage.close();
+  });
+  window.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") {
+      setLayers(false);
+      coverage.close();
+      el("search-results").hidden = true;
+      viewport.clearSelection();
+    }
+    if (
+      e.key === "/" &&
+      !(e.target instanceof HTMLInputElement) &&
+      !(e.target instanceof HTMLTextAreaElement)
+    ) {
+      e.preventDefault();
+      search.focus();
     }
   });
-  el("scope").textContent =
-    (data.provenance.path.length
-      ? data.provenance.path.join(", ")
-      : "Projet complet") +
-    " · génération " +
-    data.provenance.generation;
-  el("coverage").textContent =
-    `Relations résolues dans le périmètre capturé. ${data.provenance.outsideScope} références entrantes hors périmètre, ${data.provenance.unmappedSources} sources ambiguës. Les références externes et non résolues ne sont pas représentées. Un bâtiment isolé n’est pas nécessairement du code inutilisé.`;
-  el("algorithm").addEventListener("change", update);
-  el("reset").addEventListener("click", fit);
-  new ResizeObserver(() => {
-    renderer.setSize(container.clientWidth, container.clientHeight);
-    fit();
-  }).observe(container);
-  update();
-  renderer.setAnimationLoop(() => {
-    controls.update();
-    renderer.render(scene, camera);
-  });
+
+  import.meta.hot?.dispose(() => viewport.dispose());
 }
+
 main().catch((error) => {
+  el("loading").hidden = true;
   el("error").hidden = false;
-  el("error").textContent = error.message;
+  el("error").textContent =
+    error instanceof Error ? error.message : String(error);
 });

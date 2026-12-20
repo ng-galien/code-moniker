@@ -358,8 +358,12 @@ export function defaultRegistryDirectory(): string {
 	return join(tmpdir(), "code-moniker-daemons");
 }
 
+const MAX_WS_PAYLOAD_BYTES = 512 * 1024 * 1024;
+
 export function nodeWebSocketFactory(url: string): WebSocketLike {
-	return new WebSocket(url) as unknown as WebSocketLike;
+	return new WebSocket(url, {
+		maxPayload: MAX_WS_PAYLOAD_BYTES,
+	}) as unknown as WebSocketLike;
 }
 
 function bundledBinaryPath(
