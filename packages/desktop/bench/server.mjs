@@ -32,27 +32,51 @@ const MIME_TYPES = {
 	".ttf": "font/ttf",
 };
 
+const USAGE = [
+	"Usage: node bench/server.mjs --workspace <repo-path> [--port <port>] [--host <host>]",
+	"",
+	"Options:",
+	"  --workspace <path>  Chemin du dépôt cible (ou variable CODE_MONIKER_DESKTOP_WORKSPACE).",
+	"  --port <port>       Port HTTP loopback (défaut: PORT / APP_PORT / 4476).",
+	"  --host <host>       Hôte d'écoute (défaut: HOST / 127.0.0.1).",
+	"  -h, --help          Affiche cette aide sans démarrer de serveur ni de démon.",
+].join("\n");
+
 function parseCliArgs(argv) {
 	let port;
 	let host;
 	let workspace;
+	let help = false;
 	for (let i = 0; i < argv.length; i++) {
 		const arg = argv[i];
-		if (arg === "--port" && argv[i + 1]) {
+		if (arg === "-h" || arg === "--help") {
+			help = true;
+		} else if (arg === "--port") {
+			if (!argv[i + 1] || argv[i + 1].startsWith("-")) {
+				throw new Error("Valeur manquante pour --port.");
+			}
 			port = Number(argv[++i]);
 		} else if (arg.startsWith("--port=")) {
 			port = Number(arg.slice("--port=".length));
-		} else if (arg === "--host" && argv[i + 1]) {
+		} else if (arg === "--host") {
+			if (!argv[i + 1] || argv[i + 1].startsWith("-")) {
+				throw new Error("Valeur manquante pour --host.");
+			}
 			host = argv[++i];
 		} else if (arg.startsWith("--host=")) {
 			host = arg.slice("--host=".length);
-		} else if (arg === "--workspace" && argv[i + 1]) {
+		} else if (arg === "--workspace") {
+			if (!argv[i + 1] || argv[i + 1].startsWith("-")) {
+				throw new Error("Valeur manquante pour --workspace.");
+			}
 			workspace = argv[++i];
 		} else if (arg.startsWith("--workspace=")) {
 			workspace = arg.slice("--workspace=".length);
+		} else {
+			throw new Error(`Argument inconnu : ${arg}`);
 		}
 	}
-	return { port, host, workspace };
+	return { port, host, workspace, help };
 }
 
 async function loadDesktopModules() {
@@ -60,6 +84,7 @@ async function loadDesktopModules() {
 		stdin: {
 			contents: [
 				'export { DesktopBackend } from "../src/main/service";',
+				'export { validateWorkspaceRoot } from "../src/main/workspaceGuard";',
 				'export { IPC } from "../src/shared/protocol";',
 			].join("\n"),
 			resolveDir: here,
@@ -299,19 +324,38 @@ function injectBridgeTag(html) {
 }
 
 async function main() {
-	const cli = parseCliArgs(process.argv.slice(2));
+	let cli;
+	try {
+		cli = parseCliArgs(process.argv.slice(2));
+	} catch (error) {
+		console.error(`${error instanceof Error ? error.message : String(error)}\n\n${USAGE}`);
+		process.exit(2);
+	}
+	if (cli.help) {
+		console.log(USAGE);
+		process.exit(0);
+	}
 	const host = cli.host || process.env.HOST || "127.0.0.1";
 	const rawPort = cli.port ?? Number(process.env.PORT || process.env.APP_PORT || 4476);
 	const port = Number.isInteger(rawPort) && rawPort >= 0 && rawPort <= 65535 ? rawPort : 4476;
-	const workspace = path.resolve(
-		cli.workspace || process.env.CODE_MONIKER_DESKTOP_WORKSPACE || process.cwd(),
-	);
+	const rawWorkspace = cli.workspace || process.env.CODE_MONIKER_DESKTOP_WORKSPACE;
+	if (!rawWorkspace || !rawWorkspace.trim()) {
+		console.error(`Paramètre --workspace (ou CODE_MONIKER_DESKTOP_WORKSPACE) requis.\n\n${USAGE}`);
+		process.exit(2);
+	}
+	const workspace = path.resolve(rawWorkspace);
 
 	if (!existsSync(path.join(rendererDir, "index.html"))) {
 		throw new Error("dist/renderer/index.html introuvable. Lancez npm run build dans packages/desktop.");
 	}
 
-	const { DesktopBackend, IPC } = await loadDesktopModules();
+	const { DesktopBackend, validateWorkspaceRoot, IPC } = await loadDesktopModules();
+	const check = validateWorkspaceRoot(workspace);
+	if (!check.ok) {
+		console.error(check.reason);
+		process.exit(2);
+	}
+	const validWorkspace = check.resolved;
 	const sseClients = new Set();
 
 	let initDone = false;
@@ -331,7 +375,7 @@ async function main() {
 			onPush: (payload) => broadcast("stateUpdate", payload),
 			onCityCapture: (capture) => broadcast("cityCapture", capture),
 		},
-		{ initialWorkspace: workspace },
+		{ initialWorkspace: validWorkspace },
 	);
 	const handlers = buildHandlers(backend, IPC);
 	const bridgeScript = buildBridgeScript(IPC, {
@@ -495,11 +539,11 @@ async function main() {
 
 	const address = server.address();
 	const actualPort = typeof address === "object" && address ? address.port : port;
-	console.log(`code-moniker desktop bench listening on http://${host}:${actualPort} (workspace: ${workspace})`);
+	console.log(`code-moniker desktop bench listening on http://${host}:${actualPort} (workspace: ${validWorkspace})`);
 
 	backend.start();
 	try {
-		const active = await backend.selectWorkspace(workspace);
+		const active = await backend.selectWorkspace(validWorkspace);
 		initDone = true;
 		if (active.connectionStatus === "connected") {
 			console.log(`workspace initialized: ${active.root} (${active.connectionStatus}${active.phase ? `, ${active.phase}` : ""})`);

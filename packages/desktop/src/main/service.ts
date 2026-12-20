@@ -43,6 +43,7 @@ import { DaemonSession } from "./daemonSession";
 import { FleetWatcher } from "./fleet";
 import { highlightCodeLines, highlightFileRange, tokenizeSourceFile } from "./highlight";
 import { firstExistingBinary, resolveSafeWorkspacePath, toFsPath, toRelativePosix } from "./paths";
+import { validateWorkspaceRoot } from "./workspaceGuard";
 
 const RULES_FILE_NAME = ".code-moniker.toml";
 const EXCLUDED_DIRS = new Set([
@@ -92,12 +93,23 @@ export class DesktopBackend {
 		});
 		this.fleet = new FleetWatcher(this.runtime, () => this.emitState());
 		if (options.initialWorkspace) {
-			void this.selectWorkspace(path.resolve(options.initialWorkspace));
+			const check = validateWorkspaceRoot(options.initialWorkspace);
+			if (check.ok) {
+				void this.selectWorkspace(check.resolved).catch((error) => {
+					console.error(`workspace initial selection failed: ${error instanceof Error ? error.message : String(error)}`);
+				});
+			} else {
+				console.error(`workspace initial rejected: ${check.reason}`);
+			}
 		} else {
 			// Auto-attach to the first live daemon on the machine so the workspace opens populated.
-			const first = this.runtime.listDaemons().find((d) => this.runtime.daemonProcessAlive(d.pid));
+			const first = this.runtime
+				.listDaemons()
+				.find((d) => this.runtime.daemonProcessAlive(d.pid) && validateWorkspaceRoot(d.workspace_root).ok);
 			if (first) {
-				void this.selectWorkspace(first.workspace_root);
+				void this.selectWorkspace(first.workspace_root).catch((error) => {
+					console.error(`workspace auto-attach failed: ${error instanceof Error ? error.message : String(error)}`);
+				});
 			}
 		}
 	}
@@ -126,7 +138,11 @@ export class DesktopBackend {
 	}
 
 	async selectWorkspace(root: string): Promise<ActiveWorkspaceSnapshot> {
-		const resolved = path.resolve(root);
+		const check = validateWorkspaceRoot(root);
+		if (!check.ok) {
+			throw new Error(check.reason);
+		}
+		const resolved = check.resolved;
 		if (this.activeRoot === resolved && this.session) {
 			await this.session.connectOrStart();
 			return this.activeSnapshot();

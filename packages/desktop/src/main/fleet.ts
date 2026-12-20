@@ -46,7 +46,13 @@ export class FleetWatcher {
 
 	snapshot(activeRoot: string | null): FleetDaemonEntry[] {
 		const entries = this.runtime.listDaemons();
-		return entries.map((entry) => this.toFleetEntry(entry, activeRoot));
+		return entries
+			.filter(
+				(entry) =>
+					this.runtime.daemonProcessAlive(entry.pid) ||
+					(activeRoot !== null && this.runtime.entryMatchesRoots(entry, [activeRoot])),
+			)
+			.map((entry) => this.toFleetEntry(entry, activeRoot));
 	}
 
 	async probeAll(): Promise<void> {

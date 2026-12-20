@@ -90,6 +90,7 @@ const sharedTestConfig = {
 		join(here, "src", "shared", "sourceTree.ts"),
 		join(here, "src", "shared", "layoutState.ts"),
 		join(here, "src", "main", "sessionSupport.ts"),
+		join(here, "src", "main", "workspaceGuard.ts"),
 	],
 	bundle: true,
 	outdir: join(distDir, "shared-test"),

@@ -1,5 +1,10 @@
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import * as path from "node:path";
 import { test } from "node:test";
+import { fileURLToPath } from "node:url";
 import {
 	formatCount,
 	formatInt,
@@ -71,6 +76,7 @@ import {
 	saveLayoutState,
 } from "../dist/shared-test/shared/layoutState.js";
 import { protocolFaultMessage } from "../dist/shared-test/main/sessionSupport.js";
+import { validateWorkspaceRoot } from "../dist/shared-test/main/workspaceGuard.js";
 import { ProtocolMismatchError } from "@code-moniker/client";
 
 test("closed French state lexicon and formatters", () => {
@@ -354,4 +360,74 @@ test("layoutState clamping, persistence and corruption resilience", () => {
 	};
 	assert.deepEqual(loadLayoutState(throwingStorage, "test", defaults, bounds), defaults);
 	saveLayoutState(throwingStorage, "test", defaults);
+});
+
+test("workspaceGuard rejects umbrella and home directories, allows repos and normal dirs", () => {
+	const base = mkdtempSync(path.join(tmpdir(), "cm-ws-guard-"));
+	try {
+		const umbrella = path.join(base, "umbrella");
+		mkdirSync(path.join(umbrella, "alpha", ".git"), { recursive: true });
+		mkdirSync(path.join(umbrella, "beta", ".git"), { recursive: true });
+		const umbrellaCheck = validateWorkspaceRoot(umbrella, { homeDir: path.join(base, "fake-home") });
+		assert.equal(umbrellaCheck.ok, false);
+		assert.match(umbrellaCheck.reason, /alpha/);
+		assert.match(umbrellaCheck.reason, /beta/);
+
+		const homeDir = path.join(base, "fake-home");
+		mkdirSync(homeDir, { recursive: true });
+		const homeCheck = validateWorkspaceRoot(homeDir, { homeDir });
+		assert.equal(homeCheck.ok, false);
+		assert.match(homeCheck.reason, /personnel/);
+
+		const monorepo = path.join(base, "monorepo");
+		mkdirSync(path.join(monorepo, "alpha", ".git"), { recursive: true });
+		mkdirSync(path.join(monorepo, "beta", ".git"), { recursive: true });
+		writeFileSync(path.join(monorepo, ".code-moniker.toml"), "");
+		assert.equal(validateWorkspaceRoot(monorepo, { homeDir }).ok, true);
+
+		const normal = path.join(base, "normal");
+		mkdirSync(path.join(normal, "src"), { recursive: true });
+		writeFileSync(path.join(normal, "src", "main.rs"), "fn main() {}\n");
+		assert.equal(validateWorkspaceRoot(normal, { homeDir }).ok, true);
+
+		const gitRepo = path.join(base, "git-repo");
+		mkdirSync(path.join(gitRepo, ".git"), { recursive: true });
+		assert.equal(validateWorkspaceRoot(gitRepo, { homeDir }).ok, true);
+	} finally {
+		rmSync(base, { recursive: true, force: true });
+	}
+});
+
+test("bench server CLI handles --help, rejects missing workspace, unknown flags, and umbrella dirs", () => {
+	const testDir = path.dirname(fileURLToPath(import.meta.url));
+	const serverPath = path.resolve(testDir, "..", "bench", "server.mjs");
+	const cleanEnv = { ...process.env };
+	delete cleanEnv.CODE_MONIKER_DESKTOP_WORKSPACE;
+
+	const helpRes = spawnSync(process.execPath, [serverPath, "--help"], { encoding: "utf8", env: cleanEnv });
+	assert.equal(helpRes.status, 0);
+	assert.match(helpRes.stdout, /Usage:/);
+
+	const missingRes = spawnSync(process.execPath, [serverPath], { encoding: "utf8", env: cleanEnv });
+	assert.equal(missingRes.status, 2);
+	assert.match(missingRes.stderr, /--workspace/);
+
+	const unknownRes = spawnSync(process.execPath, [serverPath, "--unknown-flag"], { encoding: "utf8", env: cleanEnv });
+	assert.equal(unknownRes.status, 2);
+	assert.match(unknownRes.stderr, /Argument inconnu/);
+
+	const base = mkdtempSync(path.join(tmpdir(), "cm-bench-cli-"));
+	try {
+		const umbrella = path.join(base, "umbrella");
+		mkdirSync(path.join(umbrella, "repo-a", ".git"), { recursive: true });
+		mkdirSync(path.join(umbrella, "repo-b", ".git"), { recursive: true });
+		const umbrellaRes = spawnSync(process.execPath, [serverPath, "--workspace", umbrella], {
+			encoding: "utf8",
+			env: cleanEnv,
+		});
+		assert.equal(umbrellaRes.status, 2);
+		assert.match(umbrellaRes.stderr, /plusieurs dépôts Git/);
+	} finally {
+		rmSync(base, { recursive: true, force: true });
+	}
 });
