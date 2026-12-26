@@ -5625,6 +5625,10 @@ fn format_graph_cycles(out: &mut String, result: &GraphCyclesResult) {
 				format!("{}{line}", node(step))
 			})
 			.collect::<Vec<_>>();
+		if cycle.group_size == 1 {
+			let _ = writeln!(out, "{}. to itself: {}", index + 1, chain.join(" -> "));
+			continue;
+		}
 		chain.extend(cycle.steps.first().map(node));
 		let _ = writeln!(
 			out,

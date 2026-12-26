@@ -72,3 +72,30 @@ fn graph_cycles_follows_calls_between_symbols() {
 	assert_eq!(result.cycles[0].steps.len(), 2, "{result:?}");
 	assert!(text.contains("group of 2 symbols: cycle_a"), "{text}");
 }
+
+#[test]
+fn graph_cycles_names_a_recursive_symbol_once() {
+	let temp = tempfile::tempdir().expect("tempdir");
+	fs::write(
+		temp.path().join("count.ts"),
+		"export function count(n: number): number { return n ? count(n - 1) : 0; }\n",
+	)
+	.expect("write source");
+	let mut daemon = WorkspaceDaemon::new_with_config(DaemonWorkspaceConfig {
+		roots: vec![temp.path().display().to_string()],
+		project: None,
+		cache_dir: None,
+		live_refresh: None,
+	})
+	.expect("daemon");
+	let refreshed = daemon.handle_protocol(ProtocolRequest::Command(CommandRequest {
+		command: Command::WorkspaceRefresh,
+	}));
+	assert!(matches!(refreshed, ProtocolResponse::Command(_)));
+	let (result, text) = cycles(&mut daemon, "graph.cycles scope:symbol");
+	assert_eq!(result.total, 1, "{result:?}");
+	assert!(
+		text.contains("1. to itself: count(n:number) count.ts:1\n"),
+		"{text}"
+	);
+}
