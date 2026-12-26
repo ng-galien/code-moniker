@@ -1544,6 +1544,19 @@ fn duration_ms(duration: Duration) -> u64 {
 mod tests {
 	use super::*;
 
+	// A script written by this process can stay open for writing in a child
+	// forked by a parallel test, and Linux then refuses to execute it.
+	#[cfg(unix)]
+	fn write_executable(path: &Path, script: &str) {
+		let status = Command::new("/bin/sh")
+			.args(["-c", "printf %s \"$2\" > \"$1\" && chmod 755 \"$1\"", "sh"])
+			.arg(path)
+			.arg(script)
+			.status()
+			.expect("script writer");
+		assert!(status.success(), "script writer failed");
+	}
+
 	#[test]
 	fn parses_supported_git_version_variants() {
 		assert_eq!(parse_git_version("git version 2.22.0"), Some((2, 22, 0)));
@@ -1734,14 +1747,9 @@ mod tests {
 	#[cfg(unix)]
 	#[test]
 	fn hanging_git_is_terminated_and_reaped() {
-		use std::os::unix::fs::PermissionsExt;
-
 		let temp = tempfile::tempdir().expect("tempdir");
 		let git = temp.path().join("fake git");
-		std::fs::write(&git, "#!/bin/sh\nsleep 10\n").expect("fake git");
-		let mut permissions = std::fs::metadata(&git).expect("metadata").permissions();
-		permissions.set_mode(0o755);
-		std::fs::set_permissions(&git, permissions).expect("permissions");
+		write_executable(&git, "#!/bin/sh\nsleep 10\n");
 		let runtime = GitRuntime::new(
 			GitRuntimeConfig {
 				explicit_binary: Some(git),
@@ -1760,14 +1768,9 @@ mod tests {
 	#[cfg(unix)]
 	#[test]
 	fn descendant_holding_pipes_cannot_outlive_the_command_deadline() {
-		use std::os::unix::fs::PermissionsExt;
-
 		let temp = tempfile::tempdir().expect("tempdir");
 		let git = temp.path().join("fake git");
-		std::fs::write(&git, "#!/bin/sh\n(sleep 10) &\nexit 0\n").expect("fake git");
-		let mut permissions = std::fs::metadata(&git).expect("metadata").permissions();
-		permissions.set_mode(0o755);
-		std::fs::set_permissions(&git, permissions).expect("permissions");
+		write_executable(&git, "#!/bin/sh\n(sleep 10) &\nexit 0\n");
 		let started = Instant::now();
 		let error = run_bounded(
 			&git,
@@ -1784,18 +1787,12 @@ mod tests {
 	#[cfg(unix)]
 	#[test]
 	fn one_command_timeout_does_not_poison_process_or_root_diagnostics() {
-		use std::os::unix::fs::PermissionsExt;
-
 		let temp = tempfile::tempdir().expect("tempdir");
 		let git = temp.path().join("fake git");
-		std::fs::write(
+		write_executable(
 			&git,
 			"#!/bin/sh\nif [ \"$1\" = --version ]; then echo 'git version 2.50.1'; elif [ \"$1\" = status ]; then sleep 10; elif [ \"$2\" = --show-toplevel ]; then pwd; else printf 'true\\nfalse\\n'; fi\n",
-		)
-		.expect("fake git");
-		let mut permissions = std::fs::metadata(&git).expect("metadata").permissions();
-		permissions.set_mode(0o755);
-		std::fs::set_permissions(&git, permissions).expect("permissions");
+		);
 		let roots = vec![temp.path().to_path_buf()];
 		let runtime = GitRuntime::new(
 			GitRuntimeConfig {
@@ -1827,18 +1824,12 @@ mod tests {
 	#[cfg(unix)]
 	#[test]
 	fn rejected_git_argument_does_not_poison_root_availability() {
-		use std::os::unix::fs::PermissionsExt;
-
 		let temp = tempfile::tempdir().expect("tempdir");
 		let git = temp.path().join("fake git");
-		std::fs::write(
+		write_executable(
 			&git,
 			"#!/bin/sh\nif [ \"$1\" = --version ]; then echo 'git version 2.50.1'; elif [ \"$2\" = --show-toplevel ]; then pwd; elif [ \"$3\" = bad-ref ]; then echo 'fatal: bad revision' >&2; exit 128; else printf 'true\\nfalse\\n'; fi\n",
-		)
-		.expect("fake git");
-		let mut permissions = std::fs::metadata(&git).expect("metadata").permissions();
-		permissions.set_mode(0o755);
-		std::fs::set_permissions(&git, permissions).expect("permissions");
+		);
 		let roots = vec![temp.path().to_path_buf()];
 		let runtime = GitRuntime::new(
 			GitRuntimeConfig {
@@ -1864,21 +1855,15 @@ mod tests {
 	#[cfg(unix)]
 	#[test]
 	fn repository_loss_invalidates_the_cached_root_diagnostic() {
-		use std::os::unix::fs::PermissionsExt;
-
 		let temp = tempfile::tempdir().expect("tempdir");
 		let root = temp.path().join("workspace");
 		std::fs::create_dir(&root).expect("workspace");
 		std::fs::create_dir(root.join(".git")).expect("git directory");
 		let git = temp.path().join("fake git");
-		std::fs::write(
+		write_executable(
 			&git,
 			"#!/bin/sh\nif [ \"$1\" = --version ]; then echo 'git version 2.50.1'; elif [ ! -d \"$PWD/.git\" ]; then echo 'fatal: not a git repository' >&2; exit 128; elif [ \"$2\" = --show-toplevel ]; then pwd; else printf 'true\\nfalse\\n'; fi\n",
-		)
-		.expect("fake git");
-		let mut permissions = std::fs::metadata(&git).expect("metadata").permissions();
-		permissions.set_mode(0o755);
-		std::fs::set_permissions(&git, permissions).expect("permissions");
+		);
 		let roots = vec![root.clone()];
 		let runtime = GitRuntime::new(
 			GitRuntimeConfig {
@@ -1910,18 +1895,12 @@ mod tests {
 	#[cfg(unix)]
 	#[test]
 	fn permission_failure_is_scoped_to_the_affected_root() {
-		use std::os::unix::fs::PermissionsExt;
-
 		let temp = tempfile::tempdir().expect("tempdir");
 		let git = temp.path().join("fake git");
-		std::fs::write(
+		write_executable(
 			&git,
 			"#!/bin/sh\nif [ \"$1\" = --version ]; then echo 'git version 2.50.1'; elif [ \"$2\" = --show-toplevel ]; then pwd; else printf 'true\\nfalse\\n'; fi\n",
-		)
-		.expect("fake git");
-		let mut permissions = std::fs::metadata(&git).expect("metadata").permissions();
-		permissions.set_mode(0o755);
-		std::fs::set_permissions(&git, permissions).expect("permissions");
+		);
 		let roots = vec![temp.path().join("one"), temp.path().join("two")];
 		for root in &roots {
 			std::fs::create_dir(root).expect("root");
@@ -1957,14 +1936,9 @@ mod tests {
 	#[cfg(unix)]
 	#[test]
 	fn concurrent_root_selection_stays_within_one_probe_budget() {
-		use std::os::unix::fs::PermissionsExt;
-
 		let temp = tempfile::tempdir().expect("tempdir");
 		let git = temp.path().join("slow git");
-		std::fs::write(&git, "#!/bin/sh\nsleep 10\n").expect("fake git");
-		let mut permissions = std::fs::metadata(&git).expect("metadata").permissions();
-		permissions.set_mode(0o755);
-		std::fs::set_permissions(&git, permissions).expect("permissions");
+		write_executable(&git, "#!/bin/sh\nsleep 10\n");
 		let roots = vec![temp.path().join("one"), temp.path().join("two")];
 		for root in &roots {
 			std::fs::create_dir(root).expect("root");
@@ -1994,18 +1968,12 @@ mod tests {
 	#[cfg(unix)]
 	#[test]
 	fn all_roots_diagnostic_is_projected_for_a_selected_root() {
-		use std::os::unix::fs::PermissionsExt;
-
 		let temp = tempfile::tempdir().expect("tempdir");
 		let git = temp.path().join("fake git");
-		std::fs::write(
+		write_executable(
 			&git,
 			"#!/bin/sh\nif [ \"$1\" = --version ]; then echo 'git version 2.50.1'; else printf 'false\\nfalse\\n'; fi\n",
-		)
-		.expect("fake git");
-		let mut permissions = std::fs::metadata(&git).expect("metadata").permissions();
-		permissions.set_mode(0o755);
-		std::fs::set_permissions(&git, permissions).expect("permissions");
+		);
 		let roots = vec![temp.path().join("one"), temp.path().join("two")];
 		for root in &roots {
 			std::fs::create_dir(root).expect("root");
@@ -2028,18 +1996,12 @@ mod tests {
 	#[cfg(unix)]
 	#[test]
 	fn repository_probe_preserves_non_repository_command_failures() {
-		use std::os::unix::fs::PermissionsExt;
-
 		let temp = tempfile::tempdir().expect("tempdir");
 		let git = temp.path().join("fake git");
-		std::fs::write(
+		write_executable(
 			&git,
 			"#!/bin/sh\nif [ \"$1\" = --version ]; then echo 'git version 2.50.1'; else echo 'fatal: detected dubious ownership' >&2; exit 128; fi\n",
-		)
-		.expect("fake git");
-		let mut permissions = std::fs::metadata(&git).expect("metadata").permissions();
-		permissions.set_mode(0o755);
-		std::fs::set_permissions(&git, permissions).expect("permissions");
+		);
 		let roots = vec![temp.path().to_path_buf()];
 		let runtime = GitRuntime::new(
 			GitRuntimeConfig {
@@ -2064,18 +2026,12 @@ mod tests {
 	#[cfg(unix)]
 	#[test]
 	fn root_probes_share_one_global_diagnostic_budget() {
-		use std::os::unix::fs::PermissionsExt;
-
 		let temp = tempfile::tempdir().expect("tempdir");
 		let git = temp.path().join("fake git");
-		std::fs::write(
+		write_executable(
 			&git,
 			"#!/bin/sh\nif [ \"$1\" = \"--version\" ]; then echo 'git version 2.50.1'; else sleep 10; fi\n",
-		)
-		.expect("fake git");
-		let mut permissions = std::fs::metadata(&git).expect("metadata").permissions();
-		permissions.set_mode(0o755);
-		std::fs::set_permissions(&git, permissions).expect("permissions");
+		);
 		let roots = vec![
 			temp.path().join("one"),
 			temp.path().join("two"),
@@ -2114,18 +2070,12 @@ mod tests {
 	#[cfg(unix)]
 	#[test]
 	fn root_diagnostics_are_cached_per_root() {
-		use std::os::unix::fs::PermissionsExt;
-
 		let temp = tempfile::tempdir().expect("tempdir");
 		let git = temp.path().join("fake git");
-		std::fs::write(
+		write_executable(
 			&git,
 			"#!/bin/sh\nif [ \"$1\" = \"--version\" ]; then echo 'git version 2.50.1'; else printf 'false\\nfalse\\n'; fi\n",
-		)
-		.expect("fake git");
-		let mut permissions = std::fs::metadata(&git).expect("metadata").permissions();
-		permissions.set_mode(0o755);
-		std::fs::set_permissions(&git, permissions).expect("permissions");
+		);
 		let first = vec![temp.path().join("first")];
 		let second = vec![temp.path().join("second")];
 		std::fs::create_dir(&first[0]).expect("first root");
@@ -2153,18 +2103,12 @@ mod tests {
 	#[cfg(unix)]
 	#[test]
 	fn targeted_reprobe_refreshes_the_aggregate_diagnostic() {
-		use std::os::unix::fs::PermissionsExt;
-
 		let temp = tempfile::tempdir().expect("tempdir");
 		let git = temp.path().join("fake git");
-		std::fs::write(
+		write_executable(
 			&git,
 			"#!/bin/sh\nif [ \"$1\" = --version ]; then echo 'git version 2.50.1'; elif [ \"$2\" = --show-toplevel ]; then pwd; else printf 'true\\nfalse\\n'; fi\n",
-		)
-		.expect("fake git");
-		let mut permissions = std::fs::metadata(&git).expect("metadata").permissions();
-		permissions.set_mode(0o755);
-		std::fs::set_permissions(&git, permissions).expect("permissions");
+		);
 		let roots = vec![temp.path().join("one"), temp.path().join("two")];
 		for root in &roots {
 			std::fs::create_dir(root).expect("root");
