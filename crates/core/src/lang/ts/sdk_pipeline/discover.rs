@@ -889,15 +889,18 @@ impl TsTypeRefs<'_, '_> {
 
 	fn emit_generic_type(&self, node: Node<'_>, scope: &Moniker, graph: &mut SdkBuilder) {
 		if let Some(name) = generic_short(node, self.source) {
-			let root = node
+			let nested_root = node
 				.child_by_field_name("name")
 				.filter(|name_node| name_node.kind() == "nested_type_identifier")
-				.and_then(|name_node| nested_type_root(name_node, self.source))
-				.unwrap_or(name);
+				.and_then(|name_node| nested_type_root(name_node, self.source));
+			let root = nested_root.unwrap_or(name);
 			let target = self
 				.imports
 				.target(root)
-				.map(|module| extend_segment(&module, kinds::CLASS, name))
+				.map(|imported| match nested_root {
+					Some(_) => extend_segment(&imported, kinds::CLASS, name),
+					None => imported,
+				})
 				.or_else(|| self.type_table.get(name).cloned())
 				.unwrap_or_else(|| {
 					if is_global_type(self.refs.sdk_profile, root) {

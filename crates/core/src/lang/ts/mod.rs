@@ -1500,6 +1500,28 @@ function outer() {
 	}
 
 	#[test]
+	fn extract_generic_use_of_an_imported_type_targets_the_import() {
+		let src = "import { Option } from './option'; import * as results from './results'; interface A { plain: Option; generic: Option<string>; nested: results.Result<string>; }";
+		let g = extract("util.ts", src, &make_anchor(), true);
+		let targets = |name: &[u8]| {
+			g.refs()
+				.filter(|r| {
+					r.kind == b"uses_type"
+						&& r.target.as_view().segments().last().unwrap().name == name
+				})
+				.map(|r| r.target.clone())
+				.collect::<Vec<_>>()
+		};
+		let options = targets(b"Option");
+		assert_eq!(options.len(), 2);
+		assert_eq!(options[0], options[1]);
+		let results = targets(b"Result");
+		assert_eq!(results.len(), 1);
+		let result = results[0].as_view().segments().last().unwrap();
+		assert_eq!(result.kind, b"class");
+	}
+
+	#[test]
 	fn extract_closure_uses_type_targets_outer_interface_def() {
 		let src = "function outer() { interface Local { v: string; } function inner(x: Local): Local { return x; } return inner; }";
 		let g = extract("util.ts", src, &make_anchor(), true);
