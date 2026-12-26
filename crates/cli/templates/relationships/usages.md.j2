@@ -29,7 +29,7 @@
 - direction: {{ direction | inline_code }}
 - target-scope: {{ target_scope | inline_code }} ({{ targets }} symbols)
 {% if indirect %}
-- usages: {{ total }} ({{ total - indirect }} direct, {{ indirect }} indirect through another type, marked `via`)
+- usages: {{ total }} ({{ total - indirect }} direct, {{ indirect }} indirect through another type, marked {{ "via" | inline_code }})
 {% endif %}
 - page-size: {{ limit }}
 - volume: {{ volume | inline_code }}
