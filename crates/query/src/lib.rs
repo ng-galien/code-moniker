@@ -143,6 +143,7 @@ pub struct QueryCapabilitySpec {
 	pub example: &'static str,
 }
 
+const GENERIC_QUERY_TOOL: &str = "code_moniker_query";
 const ALWAYS_REQUEST_FIELDS: &[&str] = &["consistency"];
 const PAGINATION_FIELDS: &[&str] = &["limit", "cursor"];
 const BOUNDED_RESULT_FIELDS: &[&str] = &["limit"];
@@ -4718,43 +4719,100 @@ fn compact_json_value(value: &Value) -> String {
 }
 
 fn format_query_describe(out: &mut String, result: &QueryDescribeResult) {
-	let _ = writeln!(out, "queries: {}", result.capabilities.len());
-	for capability in &result.capabilities {
-		let _ = writeln!(
-			out,
-			"- {} [{}] read_only={} mcp={} projection={} paginated={}",
-			capability.name,
-			capability.category,
-			capability.read_only,
-			capability.mcp_tool,
-			capability.projection,
-			capability.paginated
-		);
-		let _ = writeln!(out, "  fields:");
-		for field in &capability.fields {
-			let _ = writeln!(
-				out,
-				"    - {}: type={} required={} multiple={} default={} allowed={}",
-				field.name,
-				field.value_type,
-				field.required,
-				field.multiple,
-				field.default,
-				field.allowed,
-			);
-		}
-		for constraint in &capability.constraints {
-			let _ = writeln!(out, "  requires: {constraint}");
-		}
-		if !capability.projection_fields.is_empty() {
-			let _ = writeln!(
-				out,
-				"  project: {}",
-				capability.projection_fields.join(", ")
-			);
-		}
-		let _ = writeln!(out, "  example: {}", capability.example);
+	match result.capabilities.as_slice() {
+		[capability] => format_query_capability(out, capability),
+		capabilities => format_query_inventory(out, capabilities),
 	}
+}
+
+fn format_query_inventory(out: &mut String, capabilities: &[QueryCapabilityDto]) {
+	let _ = writeln!(
+		out,
+		"queries: {} (* required, + repeatable, → dedicated MCP tool; every query also accepts {})",
+		capabilities.len(),
+		ALWAYS_REQUEST_FIELDS.join(", ")
+	);
+	let _ = writeln!(
+		out,
+		"types, defaults, bounds and an example: query.describe verb:\"<name>\""
+	);
+	for (category, capabilities) in
+		group_in_order(capabilities, |capability| capability.category.as_str())
+	{
+		let _ = writeln!(out, "{category}:");
+		for capability in capabilities {
+			let fields = capability
+				.fields
+				.iter()
+				.filter(|field| !ALWAYS_REQUEST_FIELDS.contains(&field.name.as_str()))
+				.map(query_field_label)
+				.collect::<Vec<_>>()
+				.join(" ");
+			let access = if capability.read_only {
+				""
+			} else {
+				" (writes)"
+			};
+			let tool = if capability.mcp_tool == GENERIC_QUERY_TOOL {
+				String::new()
+			} else {
+				format!(" → {}", capability.mcp_tool)
+			};
+			let line = format!("- {}{access} {fields}", capability.name);
+			let _ = writeln!(out, "{}{tool}", line.trim_end());
+		}
+	}
+}
+
+fn query_field_label(field: &QueryFieldDto) -> String {
+	let required = if field.required { "*" } else { "" };
+	let multiple = if field.multiple { "+" } else { "" };
+	format!("{}{required}{multiple}", field.name)
+}
+
+fn format_query_capability(out: &mut String, capability: &QueryCapabilityDto) {
+	let access = if capability.read_only {
+		"read-only"
+	} else {
+		"writes"
+	};
+	let paginated = if capability.paginated {
+		", paginated"
+	} else {
+		""
+	};
+	let _ = writeln!(
+		out,
+		"{} [{}] {access}{paginated}, MCP tool {}",
+		capability.name, capability.category, capability.mcp_tool
+	);
+	let _ = writeln!(out, "fields (* required, + repeatable):");
+	for field in &capability.fields {
+		let mut line = format!("- {}: ", query_field_label(field));
+		let value_type = field
+			.value_type
+			.strip_prefix("enum:")
+			.unwrap_or(&field.value_type);
+		line.push_str(match value_type {
+			"string_list" => "string",
+			"unsigned_integer" => "integer",
+			value_type => value_type,
+		});
+		if !matches!(field.allowed.as_str(), "any" | "true|false") && field.allowed != value_type {
+			let _ = write!(line, " {}", field.allowed);
+		}
+		if !matches!(field.default.as_str(), "none" | "[]") {
+			let _ = write!(line, ", default {}", field.default);
+		}
+		let _ = writeln!(out, "{line}");
+	}
+	for constraint in &capability.constraints {
+		let _ = writeln!(out, "note: {constraint}");
+	}
+	if !capability.projection_fields.is_empty() {
+		let _ = writeln!(out, "project: {}", capability.projection_fields.join(", "));
+	}
+	let _ = writeln!(out, "example: {}", capability.example);
 }
 
 fn format_rules_applicable(out: &mut String, result: &RulesApplicableResult) {
@@ -6240,21 +6298,38 @@ mod tests {
 			next_cursor: None,
 		};
 		let formatted = format_query_response(&response);
-		assert!(formatted.contains(
-			"- max_depth: type=unsigned_integer required=false multiple=false default=12 allowed=0..64"
-		));
-		assert!(formatted.contains(
-			"- max_symbols: type=unsigned_integer required=false multiple=false default=256 allowed=1..100000"
-		));
-		assert!(formatted.contains(
-			"- max_edges: type=unsigned_integer required=false multiple=false default=1024 allowed=1..500000"
-		));
 		assert!(
-			formatted.contains(
-				"- relation: type=string_list required=true multiple=true default=none allowed=1..16 non-blank values; each <=64 characters"
-			)
+			formatted.contains("\n- max_depth: integer 0..64, default 12\n"),
+			"{formatted}"
 		);
-		assert!(!formatted.contains("unsigned_integer=12"));
+		assert!(
+			formatted.contains("\n- max_symbols: integer 1..100000, default 256\n"),
+			"{formatted}"
+		);
+		assert!(
+			formatted
+				.contains("\n- relation*+: string 1..16 non-blank values; each <=64 characters\n"),
+			"{formatted}"
+		);
+		let inventory = format_query_response(&QueryResponse {
+			generation: None,
+			result: QueryResult::QueryDescribe(
+				describe_query_capabilities(None).expect("all capabilities"),
+			),
+			next_cursor: None,
+		});
+		for spec in query_capability_specs() {
+			assert!(
+				inventory.contains(&format!("\n- {}", spec.name)),
+				"{inventory}"
+			);
+		}
+		assert!(
+			inventory.contains("\n- symbol.usages workspace uri* direction path+ lang+ "),
+			"{inventory}"
+		);
+		assert!(inventory.contains("\n- notes (writes) "), "{inventory}");
+		assert!(inventory.len() < 4_000, "{} bytes", inventory.len());
 
 		for (verb, expected_default) in [("symbol.graph", "40"), ("identity.children", "80")] {
 			let capability = describe_query_capabilities(Some(verb))

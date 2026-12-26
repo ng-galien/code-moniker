@@ -242,10 +242,11 @@ previous publication, so retrying the same payload is never mistaken for a
 successful no-op.
 
 `query.describe [verb:"..."]` is generated from the canonical capability
-registry. Every field reports its type, whether it is required or repeatable,
-its explicit `default` value (or `none`), and its accepted range or enum values
-when constrained. The result also reports pagination and projectable result
-fields. MCP agents normally reach this through the read-only
+registry. Without a verb, the text lists every query on one line with its field
+names and its dedicated MCP tool. With a verb, it gives the type of each field,
+whether it is required (`*`) or repeatable (`+`), its accepted range or enum
+values and its default, then the pagination, the projectable result fields and
+an example. JSON always carries all of this for every query. MCP agents normally reach this through the read-only
 `code_moniker_query` escape hatch; direct daemon queries remain a developer and
 protocol-diagnostic surface.
 

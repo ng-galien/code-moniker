@@ -208,7 +208,10 @@ enum McpQueryBody {
 }
 
 fn renders_compact_text(query: &Query) -> bool {
-	matches!(query, Query::IdentityGraph(_) | Query::GraphCycles(_))
+	matches!(
+		query,
+		Query::QueryDescribe(_) | Query::IdentityGraph(_) | Query::GraphCycles(_)
+	)
 }
 
 fn run_expression(

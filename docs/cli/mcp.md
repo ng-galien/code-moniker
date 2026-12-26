@@ -43,8 +43,8 @@ code_moniker_query query:'query.describe'
 code_moniker_query query:'query.describe verb:"identity.graph"'
 ```
 
-The first call lists query operations and their preferred intent tools. The
-second describes one operation's fields, types, defaults, bounds, pagination,
+The first call lists query operations with their field names and dedicated tools.
+The second describes one operation's fields, types, defaults, bounds, pagination,
 projection and example. See [Indexed Query DSL](query.md) for the language.
 
 ## Choose one intent tool
@@ -89,7 +89,7 @@ Agent tools share one presentation contract:
 
 - text is the default and renders compact Markdown;
 - `compact:true` is the default for reusable short monikers; it also renders
-  `identity.graph` and `graph.cycles` as the grouped text of the CLI, and
+  `query.describe`, `identity.graph` and `graph.cycles` as the text of the CLI, and
   `compact:false` returns their typed fields;
 - `budget:"small"` is the default structural volume profile;
 - `format:"json"` returns the complete typed projection as MCP

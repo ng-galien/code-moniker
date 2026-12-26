@@ -376,29 +376,30 @@ fn generic_query_tool_exposes_live_read_only_daemon_capabilities() {
 		described.text
 	);
 	assert!(
-		described.text.contains("\"read_only\": true"),
+		described
+			.text
+			.contains("identity.graph [graph] read-only, paginated"),
 		"{}",
 		described.text
 	);
 	crate::presentation::tests::validate_agent_markdown(&described.text, "Query results", false)
 		.expect("query Markdown");
 	assert!(
-		described.text.contains("\"name\": \"min_count\""),
+		described
+			.text
+			.contains("- min_count: integer 0..unbounded; effective minimum=1, default 1"),
 		"{}",
 		described.text
 	);
 	assert!(
-		described.text.contains("\"default\": \"1\""),
+		described.text.contains("- path+: string"),
 		"{}",
 		described.text
 	);
 	assert!(
-		described.text.contains("\"name\": \"limit\""),
-		"{}",
-		described.text
-	);
-	assert!(
-		described.text.contains("\"default\": \"80\""),
+		described
+			.text
+			.contains("- limit: integer 0..unbounded, default 80"),
 		"{}",
 		described.text
 	);
@@ -418,12 +419,7 @@ fn generic_query_tool_exposes_live_read_only_daemon_capabilities() {
 	assert!(metrics.text.contains("from"), "{}", metrics.text);
 	assert!(metrics.text.contains("to"), "{}", metrics.text);
 	assert!(
-		metrics.text.contains("\"name\": \"export\""),
-		"{}",
-		metrics.text
-	);
-	assert!(
-		metrics.text.contains("\"default\": \"false\""),
+		metrics.text.contains("- export: boolean, default false"),
 		"{}",
 		metrics.text
 	);
