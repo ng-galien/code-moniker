@@ -5,7 +5,7 @@ use code_moniker_daemon as daemon;
 use code_moniker_daemon_client as daemon_client;
 use code_moniker_query::{
 	DaemonRegistryEntry, DaemonWorkspaceConfig, PROTOCOL_VERSION, Query, QueryRequest, QueryResult,
-	pid_is_alive, remove_registry_entry_if_own,
+	pid_is_alive, remove_registry_entry_if_own, validate_daemon_launch_config,
 };
 
 use crate::Exit;
@@ -35,80 +35,8 @@ pub(crate) fn run_daemon<W1: Write, W2: Write>(
 
 fn daemon_start(args: &DaemonStartArgs) -> anyhow::Result<()> {
 	let config = daemon_config(&args.root)?;
-	for root in &config.roots {
-		validate_daemon_workspace_root(&PathBuf::from(root))?;
-	}
+	validate_daemon_launch_config(&config)?;
 	daemon::serve_foreground_config_supervised(config, args.supervisor_pid, args.supervisor_fd)
-}
-
-const PROJECT_ROOT_MARKERS: &[&str] = &[
-	".git",
-	".code-moniker.toml",
-	"Cargo.toml",
-	"package.json",
-	"pyproject.toml",
-	"go.mod",
-	"pom.xml",
-	"build.gradle",
-	"build.gradle.kts",
-	"composer.json",
-	"Gemfile",
-	"CMakeLists.txt",
-	"Makefile",
-	"tsconfig.json",
-	"deno.json",
-];
-
-fn validate_daemon_workspace_root(root: &std::path::Path) -> anyhow::Result<()> {
-	let resolved = std::fs::canonicalize(root).unwrap_or_else(|_| root.to_path_buf());
-	if resolved.parent().is_none() {
-		anyhow::bail!(
-			"refusing to start daemon on filesystem root {}; target a specific repository instead",
-			resolved.display()
-		);
-	}
-	for var in ["HOME", "USERPROFILE"] {
-		if let Some(home) = std::env::var_os(var) {
-			let home_path = std::path::PathBuf::from(home);
-			let resolved_home = std::fs::canonicalize(&home_path).unwrap_or(home_path);
-			if resolved == resolved_home {
-				anyhow::bail!(
-					"refusing to start daemon on home directory {}; target a specific repository instead",
-					resolved.display()
-				);
-			}
-		}
-	}
-	if PROJECT_ROOT_MARKERS
-		.iter()
-		.any(|marker| resolved.join(marker).exists())
-	{
-		return Ok(());
-	}
-	let Ok(entries) = std::fs::read_dir(&resolved) else {
-		return Ok(());
-	};
-	let mut child_repos = Vec::new();
-	for entry in entries.flatten() {
-		let path = entry.path();
-		if path.is_dir() && path.join(".git").exists() {
-			if let Some(name) = path.file_name().and_then(|n| n.to_str()) {
-				child_repos.push(name.to_string());
-			}
-			if child_repos.len() >= 4 {
-				break;
-			}
-		}
-	}
-	child_repos.sort();
-	if child_repos.len() >= 2 {
-		anyhow::bail!(
-			"refusing to start daemon on umbrella directory {}: contains multiple Git repositories ({}) without a root repository or project manifest; target a specific repository instead",
-			resolved.display(),
-			child_repos.join(", ")
-		);
-	}
-	Ok(())
 }
 
 fn daemon_status<W: Write>(args: &DaemonTargetArgs, stdout: &mut W) -> anyhow::Result<()> {
@@ -361,85 +289,4 @@ fn root_label(roots: &[PathBuf]) -> String {
 		.map(|root| root.display().to_string())
 		.collect::<Vec<_>>()
 		.join(";")
-}
-
-#[cfg(test)]
-mod tests {
-	use super::validate_daemon_workspace_root;
-	use std::fs;
-	use std::path::PathBuf;
-	use std::sync::atomic::{AtomicU64, Ordering};
-
-	static COUNTER: AtomicU64 = AtomicU64::new(0);
-
-	struct TempDir(PathBuf);
-
-	impl TempDir {
-		fn new(label: &str) -> Self {
-			let id = COUNTER.fetch_add(1, Ordering::Relaxed);
-			let path = std::env::temp_dir().join(format!(
-				"cm-daemon-guard-{label}-{}-{id}",
-				std::process::id()
-			));
-			let _ = fs::remove_dir_all(&path);
-			fs::create_dir_all(&path).expect("create temp dir");
-			Self(path)
-		}
-	}
-
-	impl Drop for TempDir {
-		fn drop(&mut self) {
-			let _ = fs::remove_dir_all(&self.0);
-		}
-	}
-
-	#[test]
-	fn refuses_umbrella_directory_with_multiple_child_git_repos() {
-		let dir = TempDir::new("umbrella");
-		fs::create_dir_all(dir.0.join("alpha").join(".git")).expect("alpha .git");
-		fs::create_dir_all(dir.0.join("beta").join(".git")).expect("beta .git");
-
-		let err = validate_daemon_workspace_root(&dir.0).expect_err("umbrella must be refused");
-		let msg = err.to_string();
-		assert!(
-			msg.contains("umbrella directory"),
-			"unexpected error: {msg}"
-		);
-		assert!(msg.contains("alpha"), "missing repo name: {msg}");
-		assert!(msg.contains("beta"), "missing repo name: {msg}");
-	}
-
-	#[test]
-	fn allows_monorepo_with_root_marker_and_child_git_repos() {
-		let dir = TempDir::new("monorepo");
-		fs::write(dir.0.join(".code-moniker.toml"), "").expect("manifest");
-		fs::create_dir_all(dir.0.join("alpha").join(".git")).expect("alpha .git");
-		fs::create_dir_all(dir.0.join("beta").join(".git")).expect("beta .git");
-
-		validate_daemon_workspace_root(&dir.0).expect("monorepo with marker must be allowed");
-	}
-
-	#[test]
-	fn allows_normal_directory_with_zero_or_one_child_git_repo() {
-		let dir = TempDir::new("normal");
-		fs::create_dir_all(dir.0.join("src")).expect("src dir");
-		fs::write(dir.0.join("src").join("main.rs"), "fn main() {}").expect("main.rs");
-
-		validate_daemon_workspace_root(&dir.0).expect("normal dir must be allowed");
-
-		fs::create_dir_all(dir.0.join("only-one").join(".git")).expect("single child .git");
-		validate_daemon_workspace_root(&dir.0).expect("single child repo must be allowed");
-	}
-
-	#[test]
-	fn refuses_filesystem_root() {
-		let root = if cfg!(windows) {
-			PathBuf::from("C:\\")
-		} else {
-			PathBuf::from("/")
-		};
-		let err =
-			validate_daemon_workspace_root(&root).expect_err("filesystem root must be refused");
-		assert!(err.to_string().contains("filesystem root"));
-	}
 }

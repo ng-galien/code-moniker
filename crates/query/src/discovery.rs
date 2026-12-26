@@ -157,6 +157,84 @@ pub fn validate_daemon_start_config(config: &DaemonWorkspaceConfig) -> anyhow::R
 	Ok(())
 }
 
+const PROJECT_ROOT_MARKERS: &[&str] = &[
+	".git",
+	".code-moniker.toml",
+	"Cargo.toml",
+	"package.json",
+	"pyproject.toml",
+	"go.mod",
+	"pom.xml",
+	"build.gradle",
+	"build.gradle.kts",
+	"composer.json",
+	"Gemfile",
+	"CMakeLists.txt",
+	"Makefile",
+	"tsconfig.json",
+	"deno.json",
+];
+const MAX_LISTED_REPOSITORIES: usize = 4;
+
+pub fn validate_daemon_launch_config(config: &DaemonWorkspaceConfig) -> anyhow::Result<()> {
+	validate_daemon_start_config(config)?;
+	for root in config_roots(config) {
+		validate_daemon_launch_root(&root)?;
+	}
+	Ok(())
+}
+
+fn validate_daemon_launch_root(root: &Path) -> anyhow::Result<()> {
+	let resolved = fs::canonicalize(root).unwrap_or_else(|_| root.to_path_buf());
+	if is_home_directory(&resolved) {
+		anyhow::bail!(
+			"refusing to start a code-moniker daemon on the home directory `{}`. Start one daemon per Git project root: `code-moniker daemon start <path-to-repository>`",
+			resolved.display()
+		);
+	}
+	if PROJECT_ROOT_MARKERS
+		.iter()
+		.any(|marker| resolved.join(marker).exists())
+	{
+		return Ok(());
+	}
+	let repositories = child_repositories(&resolved);
+	if let [first, second, ..] = repositories.as_slice() {
+		anyhow::bail!(
+			"refusing to start a code-moniker daemon on `{}`: this directory groups several Git repositories ({}) and is not a project root itself. Start one daemon per Git project root, for example `code-moniker daemon start \"{}\"`. To index several projects together, pass each root (`code-moniker daemon start \"{}\" \"{}\"`) or declare them under `[[workspace.source_group]]` in a `.code-moniker.toml` here. A repository with submodules is accepted from its own root",
+			resolved.display(),
+			repositories.join(", "),
+			resolved.join(first).display(),
+			resolved.join(first).display(),
+			resolved.join(second).display()
+		);
+	}
+	Ok(())
+}
+
+fn is_home_directory(resolved: &Path) -> bool {
+	["HOME", "USERPROFILE"]
+		.into_iter()
+		.filter_map(std::env::var_os)
+		.map(PathBuf::from)
+		.any(|home| resolved == fs::canonicalize(&home).unwrap_or(home))
+}
+
+fn child_repositories(directory: &Path) -> Vec<String> {
+	let Ok(entries) = fs::read_dir(directory) else {
+		return Vec::new();
+	};
+	let mut repositories = entries
+		.flatten()
+		.map(|entry| entry.path())
+		.filter(|path| path.is_dir() && path.join(".git").exists())
+		.filter_map(|path| Some(path.file_name()?.to_str()?.to_string()))
+		.take(MAX_LISTED_REPOSITORIES)
+		.collect::<Vec<_>>();
+	repositories.sort();
+	repositories
+}
+
 pub fn canonical_workspace_config(
 	config: DaemonWorkspaceConfig,
 ) -> anyhow::Result<DaemonWorkspaceConfig> {
@@ -708,6 +786,57 @@ mod tests {
 		let message = error.to_string();
 		assert!(message.contains("refusing to start"), "{message}");
 		assert!(message.contains("absolute project path"), "{message}");
+	}
+
+	fn launch_check(root: &Path) -> anyhow::Result<()> {
+		let config = daemon_workspace_config([root], None, None, None).expect("daemon config");
+		validate_daemon_launch_config(&config)
+	}
+
+	#[test]
+	fn daemon_launch_refuses_a_directory_grouping_repositories() {
+		let dir = tempfile::tempdir().expect("tempdir");
+		fs::create_dir_all(dir.path().join("alpha/.git")).expect("alpha");
+		fs::create_dir_all(dir.path().join("beta/.git")).expect("beta");
+
+		let message = launch_check(dir.path())
+			.expect_err("a directory grouping repositories must be refused")
+			.to_string();
+		assert!(message.contains("(alpha, beta)"), "{message}");
+		assert!(
+			message.contains("one daemon per Git project root"),
+			"{message}"
+		);
+		assert!(message.contains("code-moniker daemon start"), "{message}");
+		assert!(message.contains("workspace.source_group"), "{message}");
+	}
+
+	#[test]
+	fn daemon_launch_accepts_project_roots_and_plain_directories() {
+		let dir = tempfile::tempdir().expect("tempdir");
+		fs::create_dir_all(dir.path().join("alpha/.git")).expect("alpha");
+		launch_check(dir.path()).expect("a single child repository is accepted");
+
+		fs::create_dir_all(dir.path().join("beta/.git")).expect("beta");
+		fs::write(dir.path().join(".code-moniker.toml"), "").expect("marker");
+		launch_check(dir.path()).expect("a marked root is accepted");
+	}
+
+	#[test]
+	fn daemon_launch_accepts_a_repository_with_submodules() {
+		let dir = tempfile::tempdir().expect("tempdir");
+		fs::create_dir_all(dir.path().join(".git")).expect("superproject");
+		for name in ["alpha", "beta"] {
+			let submodule = dir.path().join(name);
+			fs::create_dir_all(&submodule).expect("submodule");
+			fs::write(
+				submodule.join(".git"),
+				format!("gitdir: ../.git/modules/{name}\n"),
+			)
+			.expect("submodule link");
+		}
+		launch_check(dir.path()).expect("the superproject is accepted");
+		launch_check(&dir.path().join("alpha")).expect("a submodule is accepted");
 	}
 
 	#[test]

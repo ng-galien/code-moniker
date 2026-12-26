@@ -550,6 +550,102 @@ fn expired_claim_with_a_reused_live_pid_does_not_block_startup() {
 }
 
 #[test]
+fn query_reports_a_refused_workspace_without_waiting_for_a_daemon() {
+	let directory = tempfile::tempdir().expect("directory");
+	for name in ["alpha", "beta"] {
+		std::fs::create_dir_all(directory.path().join(name).join(".git")).expect("repository");
+	}
+	let started = Instant::now();
+	let output = Command::new(env!("CARGO_BIN_EXE_code-moniker"))
+		.args(["query", "-r"])
+		.arg(directory.path())
+		.arg("workspace.status")
+		.output()
+		.expect("query");
+	let stderr = String::from_utf8_lossy(&output.stderr);
+	assert!(!output.status.success());
+	assert!(
+		stderr.contains("one daemon per Git project root"),
+		"{stderr}"
+	);
+	assert!(!stderr.contains("did not publish"), "{stderr}");
+	assert!(started.elapsed() < Duration::from_secs(4), "{stderr}");
+}
+
+#[test]
+fn declared_java_projects_share_one_index() {
+	let _lifecycle = lifecycle_test_lock();
+	let directory = tempfile::tempdir().expect("directory");
+	let parent = directory.path().canonicalize().expect("canonical parent");
+	let library = java_repository(
+		&parent,
+		"lib",
+		"package com.lib; public class Greeter { public String greet() { return \"x\"; } }",
+	);
+	let application = java_repository(
+		&parent,
+		"app",
+		"package com.app; import com.lib.Greeter; public class Main { public String run() { Greeter g = new Greeter(); return g.greet(); } }",
+	);
+	assert_library_call_is_linked(&[library, application]);
+
+	std::fs::write(
+		parent.join(".code-moniker.toml"),
+		"[[workspace.source_group]]\nroots = [\"lib\", \"app\"]\n",
+	)
+	.expect("source group");
+	assert_library_call_is_linked(&[parent]);
+}
+
+fn java_repository(parent: &Path, name: &str, source: &str) -> PathBuf {
+	let root = parent.join(name);
+	let package = root.join("src/main/java/com").join(name);
+	std::fs::create_dir_all(root.join(".git")).expect("repository");
+	std::fs::create_dir_all(&package).expect("package");
+	let class = if name == "lib" { "Greeter" } else { "Main" };
+	std::fs::write(package.join(format!("{class}.java")), source).expect("source");
+	let dependency = if name == "lib" {
+		""
+	} else {
+		"<dependencies><dependency><groupId>com.acme</groupId><artifactId>lib</artifactId><version>1.0</version></dependency></dependencies>"
+	};
+	std::fs::write(
+		root.join("pom.xml"),
+		format!("<project><modelVersion>4.0.0</modelVersion><groupId>com.acme</groupId><artifactId>{name}</artifactId><version>1.0</version>{dependency}</project>"),
+	)
+	.expect("manifest");
+	root
+}
+
+fn assert_library_call_is_linked(roots: &[PathBuf]) {
+	let config = config_from_roots(roots).expect("daemon config");
+	let query = "symbol.usages \"code+moniker://./srcset:main/lang:java/package:com/package:lib/module:Greeter/class:Greeter/method:greet()\" direction:incoming";
+	let deadline = Instant::now() + Duration::from_secs(15);
+	loop {
+		let mut command = Command::new(env!("CARGO_BIN_EXE_code-moniker"));
+		command.arg("query");
+		for root in roots {
+			command.arg("-r").arg(root);
+		}
+		let output = command.arg(query).output().expect("query");
+		let stdout = String::from_utf8_lossy(&output.stdout);
+		if stdout.contains("com/app/Main.java") {
+			break;
+		}
+		assert!(
+			Instant::now() < deadline,
+			"{stdout}\n{}",
+			String::from_utf8_lossy(&output.stderr)
+		);
+		thread::sleep(Duration::from_millis(200));
+	}
+	let client = DaemonClient::connect_config(config.clone()).expect("daemon");
+	client.shutdown().expect("stop daemon");
+	drop(client);
+	wait_for_registry_removal(&config, Duration::from_secs(5));
+}
+
+#[test]
 fn auto_spawned_daemon_survives_the_client_that_started_it() {
 	let _lifecycle = lifecycle_test_lock();
 	let workspace = tempfile::tempdir().expect("workspace");

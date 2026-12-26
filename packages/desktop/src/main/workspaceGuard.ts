@@ -71,7 +71,7 @@ export function validateWorkspaceRoot(
 		if (resolved === resolvedHome) {
 			return {
 				ok: false,
-				reason: `Refus d'indexer le dossier personnel (${resolved}). Sélectionnez un dépôt précis.`,
+				reason: `Refus d'indexer le dossier personnel (${resolved}). Un démon se lance par racine de projet Git : sélectionnez un dépôt.`,
 			};
 		}
 	}
@@ -98,7 +98,7 @@ export function validateWorkspaceRoot(
 		const sample = childRepos.slice(0, 3).join(", ");
 		return {
 			ok: false,
-			reason: `Refus d'indexer le dossier parent ${resolved} : il contient plusieurs dépôts Git (${sample}) sans manifeste ni dépôt racine. Sélectionnez un dépôt précis.`,
+			reason: `Refus d'indexer le dossier parent ${resolved} : il contient plusieurs dépôts Git (${sample}) sans être lui-même une racine de projet. Un démon se lance par racine de projet Git : sélectionnez l'un de ces dépôts.`,
 		};
 	}
 

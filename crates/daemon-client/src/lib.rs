@@ -30,7 +30,7 @@ pub use code_moniker_query::{
 	config_from_roots, config_roots, daemon_log_path_for_config, daemon_workspace_config,
 	list_registry_entries, read_registry_entry, registry_dir, registry_path_for_config,
 	registry_path_for_root, registry_path_for_roots, remove_registry_entry_if_own,
-	validate_daemon_start_config, workspace_label,
+	validate_daemon_launch_config, validate_daemon_start_config, workspace_label,
 };
 
 #[derive(Clone)]
@@ -543,6 +543,7 @@ pub fn cleanup_stale_config(config: &DaemonWorkspaceConfig) -> anyhow::Result<()
 }
 
 fn start_daemon_process(config: &DaemonWorkspaceConfig) -> anyhow::Result<()> {
+	validate_daemon_launch_config(config)?;
 	let exe = std::env::current_exe()?;
 	let diagnostic_path = daemon_log_path_for_config(config)?;
 	if let Some(parent) = diagnostic_path.parent() {
