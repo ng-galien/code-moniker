@@ -161,7 +161,7 @@ are:
 | Discovery and workspace | Learn the protocol and inspect index state | `query.describe`, `workspace.status` |
 | Navigation and symbols | Browse files, symbols, detail and usages | `tree.children`, `symbol.search`, `symbol.detail`, `symbol.usages` |
 | Syntax | Parse source or inspect a bounded tree | `syntax.parse`, `syntax.tree` |
-| Graph and identity | Inspect neighborhoods, paths, corridors and identity levels | `symbol.graph`, `graph.path`, `graph.corridor`, `identity.children`, `identity.graph` |
+| Graph and identity | Inspect neighborhoods, paths, cycles, corridors and identity levels | `symbol.graph`, `graph.path`, `graph.cycles`, `graph.corridor`, `identity.children`, `identity.graph` |
 | Rules and changes | Evaluate project testimony against one generation | `rules.list`, `rules.check`, `rules.applicable`, `change.review`, `change.context` |
 | Diagnostics and metrics | Explain resolution and measure coupling | `resolution.audit`, `metrics.coupling` |
 

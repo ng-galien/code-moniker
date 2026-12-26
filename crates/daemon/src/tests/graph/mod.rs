@@ -216,6 +216,7 @@ fn graph_path_fixture() -> GraphPathFixture {
 
 mod contracts;
 mod corridor;
+mod cycles;
 mod path;
 mod resolution;
 mod snapshot;

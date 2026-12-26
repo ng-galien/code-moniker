@@ -89,8 +89,8 @@ Agent tools share one presentation contract:
 
 - text is the default and renders compact Markdown;
 - `compact:true` is the default for reusable short monikers; it also renders
-  `identity.graph` as the grouped text of the CLI, and `compact:false` returns
-  its typed fields;
+  `identity.graph` and `graph.cycles` as the grouped text of the CLI, and
+  `compact:false` returns their typed fields;
 - `budget:"small"` is the default structural volume profile;
 - `format:"json"` returns the complete typed projection as MCP
   `structuredContent` and ignores text presentation options;

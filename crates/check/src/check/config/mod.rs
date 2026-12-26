@@ -10,6 +10,7 @@ use thiserror::Error;
 
 use code_moniker_core::core::shape::Shape;
 use code_moniker_core::lang::Lang;
+use code_moniker_workspace::snapshot::CycleScope;
 
 pub use presets::{
 	ActivePresetFeature, BuiltinPreset, PresetFeature, PresetFeatureConfig, available_preset_names,
@@ -330,13 +331,10 @@ impl WorkspaceCycleRuleEntry {
 			return self.relation.clone();
 		}
 		match self.scope {
-			WorkspaceCycleScope::Module => vec![
-				"imports_module".to_string(),
-				"imports_symbol".to_string(),
-				"reexports".to_string(),
-			],
-			WorkspaceCycleScope::Symbol => vec!["calls".to_string(), "method_call".to_string()],
+			WorkspaceCycleScope::Module => CycleScope::Module,
+			WorkspaceCycleScope::Symbol => CycleScope::Symbol,
 		}
+		.default_relations()
 	}
 }
 

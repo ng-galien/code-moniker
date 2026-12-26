@@ -1912,6 +1912,94 @@
         }
       }
     },
+    "GraphCycle": {
+      "description": "One shortest cycle of a group of mutually reachable nodes.",
+      "type": "object",
+      "required": [
+        "group_size",
+        "steps"
+      ],
+      "properties": {
+        "group_size": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0.0
+        },
+        "steps": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/GraphPathStep"
+          }
+        }
+      }
+    },
+    "GraphCycleScope": {
+      "type": "string",
+      "enum": [
+        "module",
+        "symbol"
+      ]
+    },
+    "GraphCyclesResult": {
+      "type": "object",
+      "required": [
+        "coverage",
+        "cycles",
+        "edges",
+        "nodes",
+        "path",
+        "relation",
+        "scope",
+        "total",
+        "truncated"
+      ],
+      "properties": {
+        "coverage": {
+          "$ref": "#/definitions/GraphPathCoverage"
+        },
+        "cycles": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/GraphCycle"
+          }
+        },
+        "edges": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0.0
+        },
+        "nodes": {
+          "description": "Files or symbols examined, depending on `scope`.",
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0.0
+        },
+        "path": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "relation": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "scope": {
+          "$ref": "#/definitions/GraphCycleScope"
+        },
+        "total": {
+          "description": "Groups of mutually reachable nodes, including those beyond `max_cycles`.",
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0.0
+        },
+        "truncated": {
+          "type": "boolean"
+        }
+      }
+    },
     "GraphPathCoverage": {
       "type": "object",
       "required": [
@@ -4077,6 +4165,52 @@
         {
           "type": "object",
           "required": [
+            "max_cycles",
+            "op",
+            "path",
+            "relation",
+            "scope"
+          ],
+          "properties": {
+            "max_cycles": {
+              "type": "integer",
+              "format": "uint",
+              "maximum": 500.0,
+              "minimum": 1.0
+            },
+            "op": {
+              "type": "string",
+              "enum": [
+                "graph_cycles"
+              ]
+            },
+            "path": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "relation": {
+              "description": "Empty for the default relations of `scope`.",
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "scope": {
+              "$ref": "#/definitions/GraphCycleScope"
+            },
+            "workspace": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        },
+        {
+          "type": "object",
+          "required": [
             "from",
             "max_depth",
             "max_edges",
@@ -4933,6 +5067,24 @@
               "type": "string",
               "enum": [
                 "graph_path"
+              ]
+            }
+          }
+        },
+        {
+          "type": "object",
+          "required": [
+            "data",
+            "kind"
+          ],
+          "properties": {
+            "data": {
+              "$ref": "#/definitions/GraphCyclesResult"
+            },
+            "kind": {
+              "type": "string",
+              "enum": [
+                "graph_cycles"
               ]
             }
           }

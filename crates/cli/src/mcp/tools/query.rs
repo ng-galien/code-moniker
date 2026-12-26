@@ -208,7 +208,7 @@ enum McpQueryBody {
 }
 
 fn renders_compact_text(query: &Query) -> bool {
-	matches!(query, Query::IdentityGraph(_))
+	matches!(query, Query::IdentityGraph(_) | Query::GraphCycles(_))
 }
 
 fn run_expression(
@@ -298,6 +298,7 @@ fn apply_query_volume_profile(query: &mut Query, output: AgentOutputOptions) {
 			query.max_edges = query.max_edges.min(max_items);
 		}
 		Query::IdentityChildren(query) => query.limit = query.limit.min(max_items),
+		Query::GraphCycles(query) => query.max_cycles = query.max_cycles.min(max_items),
 		Query::ResolutionAudit(query) => query.limit = query.limit.min(max_items),
 		Query::QueryDescribe(_)
 		| Query::WorkspaceStatus

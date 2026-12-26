@@ -227,10 +227,10 @@ rules = ["refs.daemon.source-set-owner-does-not-depend-on-transport-or-queries"]
 
 [[views.boundaries]]
 id = "bounded-graph-queries"
-owns = ["endpoint resolution", "Roaring endpoint sets", "bounded path and corridor", "identity graph", "resolution audit"]
+owns = ["endpoint resolution", "Roaring endpoint sets", "bounded path and corridor", "cycle listing", "identity graph", "resolution audit"]
 forbids = ["pairwise endpoint traversal", "transport", "refresh lifecycle"]
 rationale = "Path and corridor share bounded set algebra over immutable snapshots."
-symbols = ["module:query/module:graph/fn:graph_path_response", "module:query/module:graph/fn:graph_corridor_response"]
+symbols = ["module:query/module:graph/fn:graph_path_response", "module:query/module:graph/fn:graph_corridor_response", "module:query/module:graph/fn:graph_cycles_response"]
 rules = ["daemon.graph-path-uses-bounded-set-algebra", "daemon.call-flow-graph-corridor-use-roaring-bitmap-index"]
 
 [[views.boundaries]]

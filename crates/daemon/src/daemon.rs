@@ -26,11 +26,12 @@ use crate::lifecycle::{
 use crate::query::{
 	ResponseContext, RulesCheckEval, RulesListEval, RulesListFilters, change_context_response,
 	change_review_response, diff_impact_compare_response, graph_corridor_response,
-	graph_path_response, graph_snapshot_response, identity_children_response,
-	identity_graph_response, metrics_coupling_response, notes_response, resolution_audit_response,
-	rules_applicable_response, rules_check_response, rules_list_response, rules_presets_response,
-	symbol_detail_response, symbol_graph_response, symbol_insights_response,
-	symbol_search_response, symbol_usages_response, tree_children_response, view_read_response,
+	graph_cycles_response, graph_path_response, graph_snapshot_response,
+	identity_children_response, identity_graph_response, metrics_coupling_response, notes_response,
+	resolution_audit_response, rules_applicable_response, rules_check_response,
+	rules_list_response, rules_presets_response, symbol_detail_response, symbol_graph_response,
+	symbol_insights_response, symbol_search_response, symbol_usages_response,
+	tree_children_response, view_read_response,
 };
 use crate::runtime::{PublishedSnapshot, SnapshotQueryContext};
 use crate::runtime_dependencies::optional_git_change_failure;
@@ -727,6 +728,9 @@ fn dispatch_snapshot_query(
 		}
 		Query::GraphPath(query) => {
 			graph_path_response(&snapshot, &context.roots, query, current_generation)
+		}
+		Query::GraphCycles(query) => {
+			graph_cycles_response(&snapshot, &context.roots, query, current_generation)
 		}
 		Query::GraphCorridor(query) => {
 			graph_corridor_response(&snapshot, &context.roots, query, current_generation)

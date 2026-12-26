@@ -90,8 +90,21 @@ pub enum CycleScope {
 	Symbol,
 }
 
+impl CycleScope {
+	/// Relations searched when a rule or a query names none.
+	pub fn default_relations(self) -> Vec<String> {
+		let relations: &[&str] = match self {
+			Self::Module => &["imports_module", "imports_symbol", "reexports"],
+			Self::Symbol => &["calls", "method_call"],
+		};
+		relations.iter().map(ToString::to_string).collect()
+	}
+}
+
+/// A shortest cycle of one group of mutually reachable nodes.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct CycleWitness {
+	pub group_size: usize,
 	pub edges: Vec<BoundedPathEdge>,
 }
 
@@ -1487,12 +1500,18 @@ fn find_cycles(
 	for scc in cyclic_sccs.into_iter().take(request.max_cycles) {
 		if scc.len() == 1 {
 			if let Some(edge) = self_loops[scc[0]] {
-				cycles.push(CycleWitness { edges: vec![edge] });
+				cycles.push(CycleWitness {
+					group_size: 1,
+					edges: vec![edge],
+				});
 			}
 			continue;
 		}
 		if let Some(edges) = shortest_scc_cycle(&adjacency, &scc) {
-			cycles.push(CycleWitness { edges });
+			cycles.push(CycleWitness {
+				group_size: scc.len(),
+				edges,
+			});
 		}
 	}
 

@@ -4,8 +4,9 @@ use std::path::PathBuf;
 use code_moniker_core::core::shape::Shape;
 use code_moniker_query::{
 	GraphCorridorEdge, GraphCorridorQuery, GraphCorridorResult, GraphCorridorSearchStats,
-	GraphPathCoverage, GraphPathExpectation, GraphPathQuery, GraphPathResult, GraphPathSearchStats,
-	GraphPathStep, GraphPathVerdict, GraphSectionCoverage, GraphSnapshotEdge, GraphSnapshotNode,
+	GraphCycle, GraphCycleScope, GraphCyclesQuery, GraphCyclesResult, GraphPathCoverage,
+	GraphPathExpectation, GraphPathQuery, GraphPathResult, GraphPathSearchStats, GraphPathStep,
+	GraphPathVerdict, GraphSectionCoverage, GraphSnapshotEdge, GraphSnapshotNode,
 	GraphSnapshotProvenance, GraphSnapshotQuery, GraphSnapshotResult, GraphSymbolScope, QueryError,
 	QueryResponse, QueryResult, SymbolDto, SymbolGraphCoverage, SymbolGraphEdge, SymbolGraphFocus,
 	SymbolGraphNeighbor, SymbolGraphQuery, SymbolGraphResult, UnlinkedRefsDto, UsageDirection,
@@ -13,9 +14,9 @@ use code_moniker_query::{
 };
 use code_moniker_workspace::glob::FilePathFilter;
 use code_moniker_workspace::snapshot::{
-	BoundedCorridorScope, BoundedCorridorSetRequest, BoundedPathCoverage, BoundedPathLimits,
-	BoundedPathScope, BoundedPathSetRequest, ReferenceId, SourceId, SymbolId, SymbolRecord,
-	SymbolSet, WorkspaceSnapshot, WorkspaceView,
+	BoundedCorridorScope, BoundedCorridorSetRequest, BoundedCycleRequest, BoundedPathCoverage,
+	BoundedPathEngine, BoundedPathLimits, BoundedPathScope, BoundedPathSetRequest, CycleScope,
+	ReferenceId, SourceId, SymbolId, SymbolRecord, SymbolSet, WorkspaceSnapshot, WorkspaceView,
 };
 
 use super::identity::{UnlinkedClassifier, directory_or_unknown_focus_error};
@@ -614,20 +615,106 @@ pub(crate) fn graph_search_assessment(
 	}
 	GraphSearchAssessment {
 		complete,
-		coverage: GraphPathCoverage {
-			total: coverage.total,
-			decided: coverage.decided,
-			resolved: coverage.resolved,
-			external: coverage.external,
-			candidate: coverage.candidate,
-			dynamic: coverage.dynamic,
-			manifest_blocked: coverage.manifest_blocked,
-			unresolved: coverage.unresolved,
-			percent: coverage_percent,
-			gap_reasons: coverage.gap_reasons.clone(),
-		},
+		coverage: path_coverage_dto(coverage),
 		reasons,
 	}
+}
+
+fn path_coverage_dto(coverage: &BoundedPathCoverage) -> GraphPathCoverage {
+	GraphPathCoverage {
+		total: coverage.total,
+		decided: coverage.decided,
+		resolved: coverage.resolved,
+		external: coverage.external,
+		candidate: coverage.candidate,
+		dynamic: coverage.dynamic,
+		manifest_blocked: coverage.manifest_blocked,
+		unresolved: coverage.unresolved,
+		percent: coverage.percent(),
+		gap_reasons: coverage.gap_reasons.clone(),
+	}
+}
+
+pub(crate) fn graph_cycles_response(
+	snapshot: &WorkspaceSnapshot,
+	roots: &[PathBuf],
+	query: GraphCyclesQuery,
+	current_generation: Option<WorkspaceGeneration>,
+) -> Result<QueryResponse, QueryError> {
+	let selected_roots = selected_roots(roots, query.workspace.as_deref())?;
+	let path_filter = FilePathFilter::compile(&query.path)
+		.map_err(|error| QueryError::new("invalid_path_filter", error.to_string()))?;
+	let mut members = symbol_scope_for_roots(snapshot, roots, &selected_roots).into_owned();
+	if !query.path.is_empty() {
+		let mut matching = SymbolSet::new();
+		for source in &snapshot.index.sources {
+			if path_filter.matches(&source.rel_path)
+				&& let Some(symbols) = snapshot
+					.index
+					.inventory
+					.facets()
+					.symbols_by_source(source.id)
+			{
+				matching.union_with(symbols);
+			}
+		}
+		members = members.intersection(&matching);
+	}
+	let scope = match query.scope {
+		GraphCycleScope::Module => CycleScope::Module,
+		GraphCycleScope::Symbol => CycleScope::Symbol,
+	};
+	let relation = if query.relation.is_empty() {
+		scope.default_relations()
+	} else {
+		query.relation
+	};
+	let search = BoundedPathEngine::new(&snapshot.index, &snapshot.linkage)
+		.and_then(|engine| {
+			engine.cycles(BoundedCycleRequest {
+				members: &members,
+				relations: &relation,
+				scope,
+				allow_self: false,
+				max_cycles: query.max_cycles,
+			})
+		})
+		.ok_or_else(|| {
+			QueryError::new(
+				"path_index_unavailable",
+				"the linkage snapshot has no symbol ordinal index; refresh the workspace",
+			)
+		})?;
+	let cycles = search
+		.cycles
+		.iter()
+		.map(|cycle| {
+			let steps = cycle
+				.edges
+				.iter()
+				.map(|edge| graph_path_step(snapshot, roots, edge))
+				.collect::<Result<Vec<_>, _>>()?;
+			Ok(GraphCycle {
+				group_size: cycle.group_size,
+				steps,
+			})
+		})
+		.collect::<Result<Vec<_>, QueryError>>()?;
+	Ok(QueryResponse {
+		generation: current_generation,
+		result: QueryResult::GraphCycles(Box::new(GraphCyclesResult {
+			scope: query.scope,
+			path: query.path,
+			relation,
+			nodes: search.explored_nodes,
+			edges: search.explored_edges,
+			total: search.total_scc_count,
+			truncated: search.truncated,
+			cycles,
+			coverage: path_coverage_dto(&search.coverage),
+		})),
+		next_cursor: None,
+	})
 }
 
 fn graph_path_step(

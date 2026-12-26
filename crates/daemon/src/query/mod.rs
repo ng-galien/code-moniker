@@ -10,7 +10,8 @@ mod symbols;
 pub(super) use changes::{change_review_response, diff_impact_compare_response};
 pub(super) use context::change_context_response;
 pub(super) use graph::{
-	graph_corridor_response, graph_path_response, graph_snapshot_response, symbol_graph_response,
+	graph_corridor_response, graph_cycles_response, graph_path_response, graph_snapshot_response,
+	symbol_graph_response,
 };
 pub(super) use identity::{
 	identity_children_response, identity_graph_response, metrics_coupling_response,

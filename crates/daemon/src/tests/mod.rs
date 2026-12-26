@@ -8,13 +8,14 @@ use code_moniker_core::lang::Lang;
 use code_moniker_query::{
 	CapabilitySet, CheckSummaryDto, Command, CommandRequest, CommandResponse, Consistency,
 	CountDto, DaemonRpcServer, DaemonWorkspaceConfig, DiffImpactFileStatus, GraphCorridorQuery,
-	GraphCorridorResult, GraphPathExpectation, GraphPathQuery, GraphPathResult, GraphPathVerdict,
-	GraphSymbolScope, HandshakeResponse, Page, ProtocolRequest, ProtocolResponse, Query,
-	QueryCursor, QueryError, QueryRequest, QueryResult, RulesCheckQuery, RulesCheckRootResult,
-	RulesCheckVerdict, SymbolGraphQuery, SymbolSearchQuery, SymbolUsagesQuery, SyntaxNodeDto,
-	SyntaxTreeQuery, UsageDirection, ViewDetailResult, ViewReadQuery, ViewReadResult,
-	WorkspaceEventDto, WorkspaceEventKind, WorkspaceGeneration, WorkspaceLifecycle, WorkspacePhase,
-	WorkspaceSourceDocumentDto, WorkspaceSourceSetDto, canonical_workspace_roots,
+	GraphCorridorResult, GraphCyclesResult, GraphPathExpectation, GraphPathQuery, GraphPathResult,
+	GraphPathVerdict, GraphSymbolScope, HandshakeResponse, Page, ProtocolRequest, ProtocolResponse,
+	Query, QueryCursor, QueryError, QueryRequest, QueryResult, RulesCheckQuery,
+	RulesCheckRootResult, RulesCheckVerdict, SymbolGraphQuery, SymbolSearchQuery,
+	SymbolUsagesQuery, SyntaxNodeDto, SyntaxTreeQuery, UsageDirection, ViewDetailResult,
+	ViewReadQuery, ViewReadResult, WorkspaceEventDto, WorkspaceEventKind, WorkspaceGeneration,
+	WorkspaceLifecycle, WorkspacePhase, WorkspaceSourceDocumentDto, WorkspaceSourceSetDto,
+	canonical_workspace_roots,
 };
 use code_moniker_workspace::live::WorkspaceLiveEvent;
 use code_moniker_workspace::snapshot::{

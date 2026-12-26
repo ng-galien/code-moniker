@@ -199,7 +199,7 @@ pagination, consistency and exact-daemon examples.
 
 `query.describe`, `workspace.status`, `tree.children`, `symbol.search`,
 `symbol.insights`, `symbol.detail`, `syntax.tree`, `syntax.parse`, `symbol.usages`, `symbol.graph`,
-`graph.path`, `graph.corridor`, `identity.children`, `identity.graph`, `metrics.coupling`, `view.read`, `rules.list`,
+`graph.path`, `graph.cycles`, `graph.corridor`, `identity.children`, `identity.graph`, `metrics.coupling`, `view.read`, `rules.list`,
 `rules.check`, `rules.applicable`, `change.review`, `change.context`,
 `resolution.audit`, `notes`. Command verbs: `workspace.refresh`,
 `workspace.source_set.replace`, `workspace.source_set.remove`.
@@ -300,6 +300,17 @@ report explored/maximum symbols, admitted/maximum references, and resolved edge
 counts separately. Each limit reason names the reached limit, its exact
 used/max values, and a concrete next action valid for `graph.path` or
 `graph.corridor` respectively.
+
+`graph.cycles path:"<glob>" scope:module|symbol relation:<kind> max_cycles:<N>`
+lists dependency cycles without declaring a rule. `scope:module`, the default,
+follows imports and reexports between files; `scope:symbol` follows calls
+between symbols, and a recursive symbol counts as a cycle. `relation:` replaces
+these defaults. Nodes that can all reach each other form one group; the result
+gives the size of each group and one shortest cycle inside it, with the line of
+every link. `path:` keeps only the cycles whose every file matches.
+`max_cycles` accepts `1..500` (default 32), and `total` counts every group. The
+search is the one of [`workspace.cycle` rules](cli/check-dsl.md), which turn a
+cycle into a violation.
 
 `syntax.tree focus:"<relative or absolute source path or symbol URI>"` asks the
 registered language SDK for its parsed document on demand. Semantic extraction

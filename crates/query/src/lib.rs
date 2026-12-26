@@ -444,6 +444,18 @@ const QUERY_CAPABILITY_SPECS: &[QueryCapabilitySpec] = &[
 		example: "graph.path from:\"code+moniker://...\" to:\"code+moniker://...\" expect:no_path",
 	},
 	QueryCapabilitySpec {
+		name: "graph.cycles",
+		category: "graph",
+		read_only: true,
+		mcp_tool: "code_moniker_query",
+		fields: &["workspace", "path", "scope", "relation", "max_cycles"],
+		required_fields: &[],
+		positionals: 0,
+		projection: false,
+		paginated: false,
+		example: "graph.cycles path:\"src/**\"",
+	},
+	QueryCapabilitySpec {
 		name: "graph.corridor",
 		category: "graph",
 		read_only: true,
@@ -698,6 +710,10 @@ fn query_constraints(name: &str) -> &'static [&'static str] {
 			"source must not exceed 1048576 UTF-8 bytes",
 		],
 		"graph.path" => &["relation requires 1..16 non-blank values of at most 64 characters"],
+		"graph.cycles" => &[
+			"scope:module follows imports and reexports between files; scope:symbol follows calls between symbols; relation replaces either default",
+			"path keeps only cycles whose every file matches",
+		],
 		"graph.corridor" => &[
 			"requires at least one semantic scope facet: path, lang, kind, shape, or srcset",
 			"each scope facet accepts 1..16 non-blank values of at most 256 characters",
@@ -715,9 +731,8 @@ fn query_constraints(name: &str) -> &'static [&'static str] {
 fn query_field_type(name: &str) -> &'static str {
 	match name {
 		"limit" | "depth" | "context_lines" | "max_items" | "min_count" | "max_depth"
-		| "max_nodes" | "max_text_chars" | "max_symbols" | "max_edges" | "min_coverage" => {
-			"unsigned_integer"
-		}
+		| "max_nodes" | "max_text_chars" | "max_symbols" | "max_edges" | "min_coverage"
+		| "max_cycles" => "unsigned_integer",
 		"include_non_navigable"
 		| "include_code"
 		| "include_descendants"
@@ -731,6 +746,7 @@ fn query_field_type(name: &str) -> &'static str {
 		| "export" => "boolean",
 		"direction" => "enum:incoming|outgoing|both",
 		"expect" => "enum:reachable|no_path",
+		"scope" => "enum:module|symbol",
 		"consistency" => "enum:current|refresh-if-stale|stale-ok",
 		"action" => "enum:list|get|create|update|transition|delete",
 		"cursor" => "cursor",
@@ -764,6 +780,8 @@ fn query_field_default(verb: &str, name: &str) -> Option<&'static str> {
 		("graph.path", "max_symbols") => Some("10000"),
 		("graph.path", "max_edges") => Some("50000"),
 		("graph.path", "min_coverage") => Some("100"),
+		("graph.cycles", "scope") => Some("module"),
+		("graph.cycles", "max_cycles") => Some("32"),
 		("graph.corridor", "max_depth") => Some("12"),
 		("graph.corridor", "max_symbols") => Some("256"),
 		("graph.corridor", "max_edges") => Some("1024"),
@@ -805,6 +823,9 @@ fn query_field_allowed(verb: &str, name: &str) -> Option<&'static str> {
 		}
 		("symbol.usages" | "symbol.graph", "direction") => Some("incoming|outgoing|both"),
 		("graph.path", "expect") => Some("reachable|no_path"),
+		("graph.cycles", "scope") => Some("module|symbol"),
+		("graph.cycles", "max_cycles") => Some("1..500"),
+		("graph.cycles", "relation") => Some("0..16 non-blank values; each <=64 characters"),
 		("graph.path" | "graph.corridor", "relation") => {
 			Some("1..16 non-blank values; each <=64 characters")
 		}
@@ -852,6 +873,7 @@ fn validate_query_request(request: &QueryRequest) -> Result<(), QueryError> {
 	let bounded_limit = match &request.query {
 		Query::SymbolGraph(query) => Some(("symbol.graph", query.limit)),
 		Query::IdentityChildren(query) => Some(("identity.children", query.limit)),
+		Query::GraphCycles(query) => Some(("graph.cycles", query.max_cycles)),
 		_ => None,
 	};
 	if let Some((operation, limit)) = bounded_limit
@@ -897,6 +919,13 @@ fn validate_query_request(request: &QueryRequest) -> Result<(), QueryError> {
 				error.code
 			};
 			QueryError::new(code, format!("{}: {}", error.field, error.message))
+		})?;
+	}
+	if let Query::GraphCycles(query) = &request.query
+		&& !query.relation.is_empty()
+	{
+		validate_relations(&query.relation).map_err(|error| {
+			QueryError::new(error.code, format!("{}: {}", error.field, error.message))
 		})?;
 	}
 	if let Query::GraphCorridor(query) = &request.query {
@@ -1021,6 +1050,7 @@ pub enum Query {
 	ChangeContext(ChangeContextQuery),
 	SymbolGraph(SymbolGraphQuery),
 	GraphPath(GraphPathQuery),
+	GraphCycles(GraphCyclesQuery),
 	GraphCorridor(GraphCorridorQuery),
 	GraphSnapshot(GraphSnapshotQuery),
 	IdentityChildren(IdentityChildrenQuery),
@@ -1052,6 +1082,7 @@ impl Query {
 			Self::ChangeContext(_) => "change.context",
 			Self::SymbolGraph(_) => "symbol.graph",
 			Self::GraphPath(_) => "graph.path",
+			Self::GraphCycles(_) => "graph.cycles",
 			Self::GraphCorridor(_) => "graph.corridor",
 			Self::GraphSnapshot(_) => "graph.snapshot",
 			Self::IdentityChildren(_) => "identity.children",
@@ -1780,6 +1811,65 @@ impl Default for GraphCorridorQuery {
 	}
 }
 
+pub const DEFAULT_GRAPH_CYCLES: usize = 32;
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct GraphCyclesQuery {
+	pub workspace: Option<String>,
+	pub path: Vec<String>,
+	pub scope: GraphCycleScope,
+	/// Empty for the default relations of `scope`.
+	pub relation: Vec<String>,
+	#[cfg_attr(feature = "schema", schemars(range(min = 1, max = 500)))]
+	pub max_cycles: usize,
+}
+
+impl Default for GraphCyclesQuery {
+	fn default() -> Self {
+		Self {
+			workspace: None,
+			path: Vec::new(),
+			scope: GraphCycleScope::Module,
+			relation: Vec::new(),
+			max_cycles: DEFAULT_GRAPH_CYCLES,
+		}
+	}
+}
+
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "snake_case")]
+pub enum GraphCycleScope {
+	#[default]
+	Module,
+	Symbol,
+}
+
+impl GraphCycleScope {
+	pub fn as_str(self) -> &'static str {
+		match self {
+			Self::Module => "module",
+			Self::Symbol => "symbol",
+		}
+	}
+}
+
+impl FromStr for GraphCycleScope {
+	type Err = QueryParseError;
+
+	fn from_str(value: &str) -> Result<Self, Self::Err> {
+		match value {
+			"module" => Ok(Self::Module),
+			"symbol" => Ok(Self::Symbol),
+			_ => Err(QueryParseError::InvalidValue {
+				key: "scope".to_string(),
+				value: value.to_string(),
+			}),
+		}
+	}
+}
+
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "snake_case")]
@@ -2024,6 +2114,7 @@ pub enum QueryResult {
 	ChangeContext(Box<ChangeContextResult>),
 	SymbolGraph(Box<SymbolGraphResult>),
 	GraphPath(Box<GraphPathResult>),
+	GraphCycles(Box<GraphCyclesResult>),
 	GraphCorridor(Box<GraphCorridorResult>),
 	GraphSnapshot(Box<GraphSnapshotResult>),
 	IdentityChildren(IdentityChildrenResult),
@@ -2121,6 +2212,30 @@ pub struct GraphPathResult {
 	pub coverage: GraphPathCoverage,
 	pub search: GraphPathSearchStats,
 	pub reasons: Vec<String>,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct GraphCyclesResult {
+	pub scope: GraphCycleScope,
+	pub path: Vec<String>,
+	pub relation: Vec<String>,
+	/// Files or symbols examined, depending on `scope`.
+	pub nodes: usize,
+	pub edges: usize,
+	/// Groups of mutually reachable nodes, including those beyond `max_cycles`.
+	pub total: usize,
+	pub truncated: bool,
+	pub cycles: Vec<GraphCycle>,
+	pub coverage: GraphPathCoverage,
+}
+
+/// One shortest cycle of a group of mutually reachable nodes.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct GraphCycle {
+	pub group_size: usize,
+	pub steps: Vec<GraphPathStep>,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
@@ -3760,6 +3875,7 @@ fn build_query(op: &str, fields: FieldBag) -> Result<Query, QueryParseError> {
 		}
 		"symbol.graph" => Query::SymbolGraph(symbol_graph_query(&fields)?),
 		"graph.path" => Query::GraphPath(graph_path_query(&fields)?),
+		"graph.cycles" => Query::GraphCycles(graph_cycles_query(&fields)?),
 		"graph.corridor" => Query::GraphCorridor(graph_corridor_query(&fields)?),
 		"graph.snapshot" => Query::GraphSnapshot(graph_snapshot_query(&fields)?),
 		"identity.children" => Query::IdentityChildren(identity_children_query(&fields)?),
@@ -4165,6 +4281,17 @@ fn graph_path_query(fields: &FieldBag) -> Result<GraphPathQuery, QueryParseError
 	Ok(query)
 }
 
+fn graph_cycles_query(fields: &FieldBag) -> Result<GraphCyclesQuery, QueryParseError> {
+	let scope = fields.one("scope").map(|value| value.parse()).transpose()?;
+	Ok(GraphCyclesQuery {
+		workspace: fields.one("workspace"),
+		path: fields.many("path"),
+		scope: scope.unwrap_or_default(),
+		relation: fields.many("relation"),
+		max_cycles: fields.usize("max_cycles")?.unwrap_or(DEFAULT_GRAPH_CYCLES),
+	})
+}
+
 fn graph_corridor_query(fields: &FieldBag) -> Result<GraphCorridorQuery, QueryParseError> {
 	let max_depth = fields.usize("max_depth")?.unwrap_or(12);
 	let min_coverage = fields.usize("min_coverage")?.unwrap_or(100);
@@ -4291,6 +4418,7 @@ pub fn format_query_response_projected(response: &QueryResponse, projection: &[S
 		QueryResult::ChangeContext(result) => format_change_context(&mut out, result),
 		QueryResult::SymbolGraph(result) => format_symbol_graph(&mut out, result),
 		QueryResult::GraphPath(result) => format_graph_path(&mut out, result),
+		QueryResult::GraphCycles(result) => format_graph_cycles(&mut out, result),
 		QueryResult::GraphCorridor(result) => format_graph_corridor(&mut out, result),
 		QueryResult::GraphSnapshot(result) => format_graph_snapshot(&mut out, result),
 		QueryResult::IdentityChildren(result) => format_identity_children(&mut out, result),
@@ -5395,6 +5523,58 @@ fn format_graph_path(out: &mut String, result: &GraphPathResult) {
 	}
 }
 
+fn format_graph_cycles(out: &mut String, result: &GraphCyclesResult) {
+	let unit = match result.scope {
+		GraphCycleScope::Module => "files",
+		GraphCycleScope::Symbol => "symbols",
+	};
+	if !result.path.is_empty() {
+		let _ = writeln!(out, "path: {}", result.path.join(", "));
+	}
+	let _ = writeln!(
+		out,
+		"cycles: {}/{} among {} {unit} and {} links [{}]",
+		result.cycles.len(),
+		result.total,
+		result.nodes,
+		result.edges,
+		result.relation.join(",")
+	);
+	let _ = writeln!(
+		out,
+		"coverage: {}% ({}/{} references decided)",
+		result.coverage.percent, result.coverage.decided, result.coverage.total
+	);
+	if !result.cycles.is_empty() {
+		let _ = writeln!(out, "one shortest cycle per group:");
+	}
+	for (index, cycle) in result.cycles.iter().enumerate() {
+		let node = |step: &GraphPathStep| match result.scope {
+			GraphCycleScope::Module => step.file.clone(),
+			GraphCycleScope::Symbol => format!("{} {}", step.source.name, step.file),
+		};
+		let mut chain = cycle
+			.steps
+			.iter()
+			.map(|step| {
+				let line = step
+					.line_range
+					.map(|(start, _)| format!(":{start}"))
+					.unwrap_or_default();
+				format!("{}{line}", node(step))
+			})
+			.collect::<Vec<_>>();
+		chain.extend(cycle.steps.first().map(node));
+		let _ = writeln!(
+			out,
+			"{}. group of {} {unit}: {}",
+			index + 1,
+			cycle.group_size,
+			chain.join(" -> ")
+		);
+	}
+}
+
 fn format_graph_corridor(out: &mut String, result: &GraphCorridorResult) {
 	let connected = match result.connected {
 		Some(true) => "true",
@@ -5959,6 +6139,7 @@ mod tests {
 			"change.context" => serialized_fields(ChangeContextQuery::default()),
 			"symbol.graph" => serialized_fields(SymbolGraphQuery::default()),
 			"graph.path" => serialized_fields(GraphPathQuery::default()),
+			"graph.cycles" => serialized_fields(GraphCyclesQuery::default()),
 			"graph.corridor" => serialized_fields(GraphCorridorQuery::default()),
 			"graph.snapshot" => serialized_fields(GraphSnapshotQuery::default()),
 			"identity.children" => serialized_fields(IdentityChildrenQuery::default()),
@@ -6667,6 +6848,22 @@ mod tests {
 			"{out}"
 		);
 		assert_eq!(out.matches("lang:ts/dir:src").count(), 1, "{out}");
+	}
+
+	#[test]
+	fn graph_cycles_defaults_to_files_and_rejects_invalid_values() {
+		let request = parse_query("graph.cycles").expect("cycle query");
+		assert_eq!(
+			request.query,
+			Query::GraphCycles(GraphCyclesQuery::default())
+		);
+		request.validate().expect("default cycle query");
+		assert!(parse_query("graph.cycles scope:package").is_err());
+		let request = parse_query("graph.cycles scope:symbol max_cycles:501").expect("query");
+		assert_eq!(
+			request.validate().expect_err("unbounded result").code,
+			"invalid_result_limit"
+		);
 	}
 
 	#[test]

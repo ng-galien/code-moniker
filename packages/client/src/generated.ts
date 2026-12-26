@@ -338,6 +338,17 @@ export type Query =
       workspace?: string | null;
     }
   | {
+      max_cycles: number;
+      op: "graph_cycles";
+      path: string[];
+      /**
+       * Empty for the default relations of `scope`.
+       */
+      relation: string[];
+      scope: GraphCycleScope;
+      workspace?: string | null;
+    }
+  | {
       from: string;
       max_depth: number;
       max_edges: number;
@@ -555,6 +566,7 @@ export type UsageDirection = "incoming" | "outgoing" | "both";
 export type DiffImpactFileStatus = "added" | "modified" | "deleted" | "renamed";
 export type GraphPathExpectation = "reachable" | "no_path";
 export type GraphRelationValue = string;
+export type GraphCycleScope = "module" | "symbol";
 export type GraphSymbolScope = GraphSymbolScope1 & {
   /**
    * @maxItems 16
@@ -2105,6 +2117,10 @@ export type QueryResult =
       kind: "graph_path";
     }
   | {
+      data: GraphCyclesResult;
+      kind: "graph_cycles";
+    }
+  | {
       data: GraphCorridorResult;
       kind: "graph_corridor";
     }
@@ -3056,6 +3072,30 @@ export interface GraphPathSearchStats {
   max_edges: number;
   max_symbols: number;
   symbol_limit_reached: boolean;
+}
+export interface GraphCyclesResult {
+  coverage: GraphPathCoverage;
+  cycles: GraphCycle[];
+  edges: number;
+  /**
+   * Files or symbols examined, depending on `scope`.
+   */
+  nodes: number;
+  path: string[];
+  relation: string[];
+  scope: GraphCycleScope;
+  /**
+   * Groups of mutually reachable nodes, including those beyond `max_cycles`.
+   */
+  total: number;
+  truncated: boolean;
+}
+/**
+ * One shortest cycle of a group of mutually reachable nodes.
+ */
+export interface GraphCycle {
+  group_size: number;
+  steps: GraphPathStep[];
 }
 export interface GraphCorridorResult {
   connected?: boolean | null;

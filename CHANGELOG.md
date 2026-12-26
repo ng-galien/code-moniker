@@ -11,6 +11,11 @@ in `0.y.z`.
 
 ## [Unreleased]
 
+### Added
+
+- `graph.cycles` lists dependency cycles between files or symbols, with the line
+  of every link, without declaring a `workspace.cycle` rule.
+
 ### Changed
 
 - `identity.graph` text states its scope once, names rows relative to it and
