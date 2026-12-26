@@ -16,6 +16,9 @@ use code_moniker_core::core::kinds::KIND_COMMENT;
 /// violation in the file. The optional `[id1, id2, ...]` list scopes the
 /// suppression by rule-id suffix; without it, all rules are suppressed.
 pub fn apply(graph: &CodeGraph, source: &str, violations: Vec<Violation>) -> Vec<Violation> {
+	if violations.is_empty() || !source.contains(DIRECTIVE_MARKER) {
+		return violations;
+	}
 	let directives = collect_directives(graph, source);
 	if directives.is_empty() {
 		return violations;
@@ -39,6 +42,8 @@ pub fn apply(graph: &CodeGraph, source: &str, violations: Vec<Violation>) -> Vec
 		})
 		.collect()
 }
+
+const DIRECTIVE_MARKER: &str = "code-moniker:";
 
 #[derive(Debug)]
 struct Directive {

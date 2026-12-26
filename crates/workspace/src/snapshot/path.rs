@@ -1372,78 +1372,75 @@ fn find_cycles(
 		}
 		files
 	});
+	// One bitmap per relation: a reference has a single source and a single
+	// kind, so each one is observed and classified once.
+	let mut references_by_relation = vec![ReferenceSet::new(); relations.len()];
 	for src_ord in request.members.iter() {
 		let Some(src_sym) = read_index.symbol(src_ord) else {
 			references.tally_missing_ordinal();
 			continue;
 		};
-		let src_node = match request.scope {
-			CycleScope::Module => src_sym.file() as u32,
-			CycleScope::Symbol => src_ord.raw(),
-		};
-		nodes.insert(src_node);
-		for relation in &relations {
+		nodes.insert(cycle_node(request.scope, src_ord, src_sym));
+		for (relation, relation_references) in relations.iter().zip(&mut references_by_relation) {
 			for posting in read_index.outgoing_postings(src_ord, &[*relation]) {
-				let mut unseen = posting.clone();
-				unseen.remove_all(&references.seen);
-				if !unseen.is_empty() {
-					references.observe(read_index, &unseen);
-					references.seen.union_with(&unseen);
-				}
-				let resolved = posting.intersection(read_index.classifications.resolved());
-				for ref_ord in resolved.iter() {
-					let (Some(tgt_ord), Some(ref_id)) = (
-						read_index.reference_target(ref_ord),
-						read_index.reference_id(ref_ord),
-					) else {
-						continue;
-					};
-					let Some(tgt_sym) = read_index.symbol(tgt_ord) else {
-						continue;
-					};
-					let tgt_node = match request.scope {
-						CycleScope::Module => tgt_sym.file() as u32,
-						CycleScope::Symbol => tgt_ord.raw(),
-					};
-					let target_in_scope = match &member_files {
-						Some(files) => files.contains(tgt_node),
-						None => request.members.contains(tgt_ord),
-					};
-					if !target_in_scope {
-						continue;
-					}
-					match request.scope {
-						CycleScope::Module if src_node == tgt_node => {
-							let is_self_import =
-								matches!(*relation, "imports_module" | "imports_symbol")
-									|| (*relation == "reexports" && src_sym == tgt_sym);
-							if request.allow_self || !is_self_import {
-								continue;
-							}
-						}
-						CycleScope::Symbol if src_node == tgt_node && request.allow_self => {
-							continue;
-						}
-						_ => {}
-					}
-					nodes.insert(tgt_node);
-					let candidate = BoundedPathEdge {
-						source: src_sym,
-						target: tgt_sym,
-						reference: ref_id,
-					};
-					edges
-						.entry((src_node, tgt_node))
-						.and_modify(|existing| {
-							if (ref_id.file(), ref_id.reference())
-								< (existing.reference.file(), existing.reference.reference())
-							{
-								*existing = candidate;
-							}
-						})
-						.or_insert(candidate);
-				}
+				relation_references.union_with(posting);
 			}
+		}
+	}
+	for (relation, relation_references) in relations.iter().zip(&references_by_relation) {
+		references.observe(read_index, relation_references);
+		let resolved = relation_references.intersection(read_index.classifications.resolved());
+		for ref_ord in resolved.iter() {
+			let (Some(src_ord), Some(tgt_ord), Some(ref_id)) = (
+				read_index.reference_source(ref_ord),
+				read_index.reference_target(ref_ord),
+				read_index.reference_id(ref_ord),
+			) else {
+				continue;
+			};
+			let (Some(src_sym), Some(tgt_sym)) =
+				(read_index.symbol(src_ord), read_index.symbol(tgt_ord))
+			else {
+				continue;
+			};
+			let src_node = cycle_node(request.scope, src_ord, src_sym);
+			let tgt_node = cycle_node(request.scope, tgt_ord, tgt_sym);
+			let target_in_scope = match &member_files {
+				Some(files) => files.contains(tgt_node),
+				None => request.members.contains(tgt_ord),
+			};
+			if !target_in_scope {
+				continue;
+			}
+			match request.scope {
+				CycleScope::Module if src_node == tgt_node => {
+					let is_self_import = matches!(*relation, "imports_module" | "imports_symbol")
+						|| (*relation == "reexports" && src_sym == tgt_sym);
+					if request.allow_self || !is_self_import {
+						continue;
+					}
+				}
+				CycleScope::Symbol if src_node == tgt_node && request.allow_self => {
+					continue;
+				}
+				_ => {}
+			}
+			nodes.insert(tgt_node);
+			let candidate = BoundedPathEdge {
+				source: src_sym,
+				target: tgt_sym,
+				reference: ref_id,
+			};
+			edges
+				.entry((src_node, tgt_node))
+				.and_modify(|existing| {
+					if (ref_id.file(), ref_id.reference())
+						< (existing.reference.file(), existing.reference.reference())
+					{
+						*existing = candidate;
+					}
+				})
+				.or_insert(candidate);
 		}
 	}
 
@@ -1507,6 +1504,13 @@ fn find_cycles(
 		explored_edges: adjacency.iter().map(Vec::len).sum::<usize>()
 			+ self_loops.iter().filter(|edge| edge.is_some()).count(),
 		truncated,
+	}
+}
+
+fn cycle_node(scope: CycleScope, ordinal: SymbolOrdinal, symbol: SymbolId) -> u32 {
+	match scope {
+		CycleScope::Module => symbol.file() as u32,
+		CycleScope::Symbol => ordinal.raw(),
 	}
 }
 

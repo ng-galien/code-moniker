@@ -8,16 +8,33 @@ use code_moniker_core::core::moniker::Moniker;
 
 use super::AtomOutcome;
 
+/// Operand of a failed atom. Most failures only decide a premise, a filter or a
+/// negation, so the text is rendered when a failure is actually reported.
+pub(super) enum Operand {
+	Text(String),
+	Value(Value),
+	AtomRhs,
+}
+
+impl Operand {
+	pub(super) fn render(self, atom: &Atom) -> String {
+		match self {
+			Self::Text(text) => text,
+			Self::Value(value) => render_value(value),
+			Self::AtomRhs => render_rhs(&atom.rhs),
+		}
+	}
+}
+
 /// Value-vs-Value comparison for the cases where the RHS is itself a
 /// projection. Restricted to the ops that pair naturally (equality and
 /// numeric ordering); a structural moniker op against a string projection
 /// stays `NotApplicable`.
-pub(super) fn apply_op_values(lhs: &Value, op: Op, rhs: &Value) -> AtomOutcome {
-	if let (Value::Str(lhs), Value::Str(rhs)) = (lhs, rhs) {
-		return apply_op_str_values(lhs, op, rhs, str::to_owned);
-	}
+pub(super) fn apply_op_values(lhs: Value, op: Op, rhs: Value) -> AtomOutcome {
 	use Op::*;
-	let ok = match (lhs, op, rhs) {
+	let ok = match (&lhs, op, &rhs) {
+		(Value::Str(a), Eq, Value::Str(b)) => a == b,
+		(Value::Str(a), Ne, Value::Str(b)) => a != b,
 		(Value::Number(a), Eq, Value::Number(b)) => a == b,
 		(Value::Number(a), Ne, Value::Number(b)) => a != b,
 		(Value::Number(a), Lt, Value::Number(b)) => a < b,
@@ -35,8 +52,8 @@ pub(super) fn apply_op_values(lhs: &Value, op: Op, rhs: &Value) -> AtomOutcome {
 		AtomOutcome::Pass
 	} else {
 		AtomOutcome::Fail {
-			actual: render_value(lhs),
-			expected: render_value(rhs),
+			actual: Operand::Value(lhs),
+			expected: Operand::Value(rhs),
 			position: None,
 		}
 	}
@@ -49,12 +66,13 @@ pub(super) enum Value {
 	Moniker(Moniker),
 }
 
-pub(super) fn apply_op(value: &Value, atom: &Atom) -> AtomOutcome {
-	if let Value::Str(value) = value {
-		return apply_op_str(value, atom, str::to_owned);
-	}
+pub(super) fn apply_op(value: Value, atom: &Atom) -> AtomOutcome {
 	use Op::*;
-	let ok = match (value, atom.op, &atom.rhs) {
+	let ok = match (&value, atom.op, &atom.rhs) {
+		(Value::Str(value), _, _) => match str_op(value, atom) {
+			Some(ok) => ok,
+			None => return AtomOutcome::NotApplicable,
+		},
 		(Value::Moniker(m), Eq, Rhs::Moniker(t)) => m == t,
 		(Value::Moniker(m), Ne, Rhs::Moniker(t)) => m != t,
 		(Value::Moniker(m), AncestorOf, Rhs::Moniker(t)) => m.is_ancestor_of(t),
@@ -66,14 +84,25 @@ pub(super) fn apply_op(value: &Value, atom: &Atom) -> AtomOutcome {
 	if ok {
 		AtomOutcome::Pass
 	} else {
-		let actual = render_value(value);
-		let expected = render_rhs(&atom.rhs);
 		AtomOutcome::Fail {
-			actual,
-			expected,
+			actual: Operand::Value(value),
+			expected: Operand::AtomRhs,
 			position: None,
 		}
 	}
+}
+
+fn str_op(value: &str, atom: &Atom) -> Option<bool> {
+	use Op::*;
+	Some(match (atom.op, &atom.rhs) {
+		(RegexMatch, Rhs::RegexStr(_)) => atom.regex.as_ref().is_some_and(|re| re.is_match(value)),
+		(RegexNoMatch, Rhs::RegexStr(_)) => {
+			atom.regex.as_ref().is_some_and(|re| !re.is_match(value))
+		}
+		(Eq, Rhs::Str(expected)) => value == expected,
+		(Ne, Rhs::Str(expected)) => value != expected,
+		_ => return None,
+	})
 }
 
 pub(super) fn apply_op_str(
@@ -81,24 +110,14 @@ pub(super) fn apply_op_str(
 	atom: &Atom,
 	render_actual: impl FnOnce(&str) -> String,
 ) -> AtomOutcome {
-	use Op::*;
-	let ok = match (atom.op, &atom.rhs) {
-		(RegexMatch, Rhs::RegexStr(_)) => atom.regex.as_ref().is_some_and(|re| re.is_match(value)),
-		(RegexNoMatch, Rhs::RegexStr(_)) => {
-			atom.regex.as_ref().is_some_and(|re| !re.is_match(value))
-		}
-		(Eq, Rhs::Str(expected)) => value == expected,
-		(Ne, Rhs::Str(expected)) => value != expected,
-		_ => return AtomOutcome::NotApplicable,
-	};
-	if ok {
-		AtomOutcome::Pass
-	} else {
-		AtomOutcome::Fail {
-			actual: render_actual(value),
-			expected: render_rhs(&atom.rhs),
+	match str_op(value, atom) {
+		None => AtomOutcome::NotApplicable,
+		Some(true) => AtomOutcome::Pass,
+		Some(false) => AtomOutcome::Fail {
+			actual: Operand::Text(render_actual(value)),
+			expected: Operand::AtomRhs,
 			position: None,
-		}
+		},
 	}
 }
 
@@ -117,17 +136,17 @@ pub(super) fn apply_op_str_values(
 		AtomOutcome::Pass
 	} else {
 		AtomOutcome::Fail {
-			actual: render_actual(lhs),
-			expected: rhs.to_string(),
+			actual: Operand::Text(render_actual(lhs)),
+			expected: Operand::Text(rhs.to_string()),
 			position: None,
 		}
 	}
 }
 
-pub(super) fn render_value(v: &Value) -> String {
-	match v {
-		Value::Str(s) => s.clone(),
-		Value::Number(n) => render_number(*n),
+fn render_value(value: Value) -> String {
+	match value {
+		Value::Str(s) => s,
+		Value::Number(n) => render_number(n),
 		Value::Moniker(m) => format!("{}b moniker", m.as_encoded().len()),
 	}
 }

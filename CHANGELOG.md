@@ -11,6 +11,12 @@ in `0.y.z`.
 
 ## [Unreleased]
 
+### Performance
+
+- Rule checks, identity graphs, resolution audits and cycle searches are faster
+  with unchanged results; `docs/perf.md` gives the measurements. The binary
+  fingerprint reported by `workspace.status` now starts with `fnv1a64x8:`.
+
 ## [0.15.0] - 2026-12-26
 
 ### Breaking changes

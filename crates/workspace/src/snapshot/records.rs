@@ -90,6 +90,13 @@ impl RecordTable<super::ReferenceRecord> {
 		}
 		self.iter().find(|reference| &reference.id == id)
 	}
+
+	/// Position of a reference in table order, when the table indexes it at
+	/// the slot its identifier names.
+	pub fn position(&self, id: &super::ReferenceId) -> Option<usize> {
+		let record = self.file_records(id.file()).get(id.reference())?;
+		(&record.id == id).then(|| self.offsets[id.file()] + id.reference())
+	}
 }
 
 impl<T> Index<usize> for RecordTable<T> {

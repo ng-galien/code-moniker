@@ -237,3 +237,27 @@ cargo build --release -p code-moniker --bin code-moniker
 git clone --depth 1 https://github.com/date-fns/date-fns.git /tmp/date-fns
 time ./target/release/code-moniker check /tmp/date-fns
 ```
+
+## Indexed queries and rules
+
+Wall-clock time of one `code-moniker query` call against a warm daemon, client
+start included, minimum of 5 runs, on 2026-12-26. The corpus is Apache Pulsar:
+4565 files, 245270 symbols, 1116201 references. The machine was busy (load
+average between 10 and 23), so small differences are not significant.
+
+| Query | 0.15.0 | After |
+|---|---|---|
+| `rules.check`, symbol group rule | 3365 ms | 106 ms |
+| `rules.check`, symbol predicate rule | 3316 ms | 122 ms |
+| `rules.check`, type cycle rule | 1123 ms | 335 ms |
+| `rules.check`, module cycle rule | 764 ms | 138 ms |
+| `rules.check`, path rule between layers | 810 ms | 199 ms |
+| `rules.check`, default rules | 647 ms | 154 ms |
+| `resolution.audit` | 561 ms | 156 ms |
+| `identity.graph` | 414 ms | 98 ms |
+| `graph.corridor` | 163 ms | 93 ms |
+| `symbol.usages` | 104 ms | 37 ms |
+| `graph.snapshot` of one module | 714 ms | 643 ms |
+
+The complete rule set of this repository went from 2217 ms to 1015 ms (3 runs).
+Cold indexing is unchanged, between 13.1 and 14.5 s on Pulsar.

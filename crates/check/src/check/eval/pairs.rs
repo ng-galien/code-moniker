@@ -4,7 +4,7 @@ use super::collection::{
 	PairCollectionScope, eval_pair_collection_comparison, eval_pair_collection_size,
 };
 use super::local::{DomainItem, domain_items, eval_mode, project_lhs_value};
-use super::value::{Value, apply_op, apply_op_values};
+use super::value::{Operand, Value, apply_op, apply_op_values};
 use super::{
 	AtomOutcome, EvalCtx, Failure, NodeOutcome, eval_number_expr_def, resolve_def_lhs, walk_node,
 };
@@ -105,8 +105,8 @@ fn eval_pair_atom(
 		) {
 			Some(true) => AtomOutcome::Pass,
 			Some(false) => AtomOutcome::Fail {
-				actual: "collection mismatch".to_string(),
-				expected: format!("{:?}", atom.op).to_ascii_lowercase(),
+				actual: Operand::Text("collection mismatch".to_string()),
+				expected: Operand::Text(format!("{:?}", atom.op).to_ascii_lowercase()),
 				position: None,
 			},
 			None => AtomOutcome::NotApplicable,
@@ -116,9 +116,9 @@ fn eval_pair_atom(
 		return AtomOutcome::NotApplicable;
 	};
 	if let Some(rhs_val) = pair_rhs_value(&atom.rhs, a, b, def_idx, self_idx, ctx) {
-		return apply_op_values(&value, atom.op, &rhs_val);
+		return apply_op_values(value, atom.op, rhs_val);
 	}
-	apply_op(&value, atom)
+	apply_op(value, atom)
 }
 
 fn pair_lhs_value(

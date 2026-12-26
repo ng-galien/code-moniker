@@ -19,6 +19,13 @@ pub(super) fn evaluate_linkage_rules(
 	report: bool,
 	evaluation: &mut WorkspaceEvaluation,
 ) {
+	if !compiled
+		.symbol
+		.iter()
+		.any(|rule| rule.plan == WorkspaceRulePlan::Linkage)
+	{
+		return;
+	}
 	let metrics = LinkageMetrics::build(index, linkage, universe);
 	let mut atom_cache = FxHashMap::default();
 	for rule in compiled

@@ -181,9 +181,18 @@ fn segment_regex(regex: &str, full: &str) -> Result<Regex, PatternError> {
 /// Matches `pattern` against the segments of `m`. `**` is greedy non-deterministic
 /// — recursive backtracking, O(2^n) worst case but moniker depth ≤ ~10 in practice.
 pub(crate) fn matches(pattern: &Pattern, m: &Moniker) -> bool {
-	let view = m.as_view();
-	let segs: Vec<(&[u8], &[u8])> = view.segments().map(|s| (s.kind, s.name)).collect();
-	match_steps(&pattern.steps, &segs)
+	const INLINE_SEGMENTS: usize = 24;
+	let mut inline: [(&[u8], &[u8]); INLINE_SEGMENTS] = [(&[], &[]); INLINE_SEGMENTS];
+	let mut len = 0;
+	for segment in m.as_view().segments() {
+		let Some(slot) = inline.get_mut(len) else {
+			let segments: Vec<_> = m.as_view().segments().map(|s| (s.kind, s.name)).collect();
+			return match_steps(&pattern.steps, &segments);
+		};
+		*slot = (segment.kind, segment.name);
+		len += 1;
+	}
+	match_steps(&pattern.steps, &inline[..len])
 }
 
 pub(crate) fn matches_text_segments(pattern: &Pattern, segments: &[(&str, &str)]) -> bool {
@@ -197,6 +206,15 @@ pub(crate) fn matches_text_segments(pattern: &Pattern, segments: &[(&str, &str)]
 fn match_steps(steps: &[Step], segs: &[(&[u8], &[u8])]) -> bool {
 	match steps.split_first() {
 		None => segs.is_empty(),
+		Some((Step::DoubleStar, [])) => true,
+		// Without another `**`, the remaining steps can only cover the tail.
+		Some((Step::DoubleStar, rest))
+			if !rest.iter().any(|step| matches!(step, Step::DoubleStar)) =>
+		{
+			segs.len()
+				.checked_sub(rest.len())
+				.is_some_and(|start| match_steps(rest, &segs[start..]))
+		}
 		Some((Step::DoubleStar, rest)) => (0..=segs.len()).any(|k| match_steps(rest, &segs[k..])),
 		Some((step, rest)) => match segs.split_first() {
 			None => false,

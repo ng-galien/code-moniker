@@ -217,18 +217,22 @@ fn fragment_root(user_path: &Path) -> Option<PathBuf> {
 }
 
 fn discover_fragment_paths(root: &Path) -> Vec<PathBuf> {
-	let mut paths: Vec<PathBuf> = ignore::WalkBuilder::new(root)
-		.build()
-		.filter_map(Result::ok)
-		.filter(|entry| entry.file_type().is_some_and(|ty| ty.is_file()))
-		.filter_map(|entry| {
-			let path = entry.into_path();
-			(path
-				.file_name()
-				.is_some_and(|name| name == FRAGMENT_FILE_NAME))
-			.then_some(path)
+	let (sender, receiver) = std::sync::mpsc::channel();
+	ignore::WalkBuilder::new(root).build_parallel().run(|| {
+		let sender = sender.clone();
+		Box::new(move |entry| {
+			if let Ok(entry) = entry
+				&& entry.file_name() == FRAGMENT_FILE_NAME
+				&& entry.file_type().is_some_and(|ty| ty.is_file())
+				&& sender.send(entry.into_path()).is_err()
+			{
+				return ignore::WalkState::Quit;
+			}
+			ignore::WalkState::Continue
 		})
-		.collect();
+	});
+	drop(sender);
+	let mut paths: Vec<PathBuf> = receiver.into_iter().collect();
 	paths.sort();
 	paths
 }

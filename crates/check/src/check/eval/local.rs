@@ -822,7 +822,7 @@ pub(super) fn eval_ast_item<'src>(
 	ctx: &EvalCtx<'_, 'src>,
 ) -> NodeOutcome {
 	let node = index.items[item_idx].node;
-	let mut outcome = walk_node(
+	let mut outcome: NodeOutcome = walk_node(
 		filter,
 		&|atom| eval_ast_atom(atom, index, item_idx, ctx),
 		&|_, _, _| NodeOutcome::NotApplicable,
@@ -868,7 +868,7 @@ fn eval_ast_atom<'src>(
 		let Some(rhs) = project_lhs_value(item, *lhs, ctx) else {
 			return AtomOutcome::NotApplicable;
 		};
-		return apply_op_values(&value, atom.op, &rhs);
+		return apply_op_values(value, atom.op, rhs);
 	}
 	if let Rhs::Number(number) = &atom.rhs {
 		let rhs = match number {
@@ -881,9 +881,9 @@ fn eval_ast_atom<'src>(
 			}
 			_ => return AtomOutcome::NotApplicable,
 		};
-		return apply_op_values(&value, atom.op, &rhs);
+		return apply_op_values(value, atom.op, rhs);
 	}
-	apply_op(&value, atom)
+	apply_op(value, atom)
 }
 
 pub(super) fn project_def_lhs_value(

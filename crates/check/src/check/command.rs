@@ -19,6 +19,7 @@ use code_moniker_workspace::snapshot::{
 use code_moniker_workspace::source::{
 	CodeIndexMaterial, IndexedSourceFile, LocalIdentityResolver, LocalResourceCache,
 };
+use rustc_hash::FxHashMap;
 
 use crate::check;
 use crate::check::config::{self, RuleSeverity};
@@ -65,6 +66,14 @@ pub trait CheckWorkspace: Sync {
 		_source_set: &environment::SourceFileSet,
 		_scheme: &str,
 	) -> anyhow::Result<Option<Arc<WorkspaceSnapshot>>>;
+	/// Extracted source a current index already holds, shared instead of copied.
+	fn indexed_source(&self, _file: &environment::SourceFile) -> Option<Arc<IndexedSourceFile>> {
+		None
+	}
+	/// Snapshot whose symbol inventory already describes the checked sources.
+	fn indexed_snapshot(&self, _scheme: &str) -> Option<Arc<WorkspaceSnapshot>> {
+		None
+	}
 }
 
 #[derive(Clone, Copy, Debug, Default)]
@@ -141,6 +150,7 @@ fn build_fs_linked_snapshot(
 pub struct IndexedCheckWorkspace {
 	root: PathBuf,
 	material: Arc<CodeIndexMaterial>,
+	files_by_path: Arc<FxHashMap<PathBuf, usize>>,
 	snapshot: Arc<WorkspaceSnapshot>,
 }
 
@@ -151,12 +161,22 @@ impl IndexedCheckWorkspace {
 		snapshot: Arc<WorkspaceSnapshot>,
 	) -> anyhow::Result<Self> {
 		let material = indexed_material_for_snapshot(cache, &snapshot)?;
+		let files_by_path = Arc::new(first_file_by_path(material.source_set()));
 		Ok(Self {
 			root: root.into(),
 			material,
+			files_by_path,
 			snapshot,
 		})
 	}
+}
+
+fn first_file_by_path(source_set: &environment::SourceFileSet) -> FxHashMap<PathBuf, usize> {
+	let mut files_by_path = FxHashMap::default();
+	for (file_idx, file) in source_set.files.iter().enumerate() {
+		files_by_path.entry(file.path.clone()).or_insert(file_idx);
+	}
+	files_by_path
 }
 
 fn indexed_material_for_snapshot(
@@ -205,16 +225,20 @@ fn indexed_file<'a>(
 }
 
 fn indexed_source_file<'a>(
-	material: &'a CodeIndexMaterial,
+	workspace: &'a IndexedCheckWorkspace,
 	file: &environment::SourceFile,
-) -> Option<&'a IndexedSourceFile> {
-	let file_idx = material.source_set().files.iter().position(|candidate| {
-		candidate.source == file.source
-			&& candidate.path == file.path
-			&& candidate.rel_path == file.rel_path
-			&& candidate.anchor == file.anchor
-			&& candidate.lang == file.lang
-	})?;
+) -> Option<&'a Arc<IndexedSourceFile>> {
+	let material = &workspace.material;
+	let files = &material.source_set().files;
+	let first = *workspace.files_by_path.get(&file.path)?;
+	let file_idx = first
+		+ files.get(first..)?.iter().position(|candidate| {
+			candidate.source == file.source
+				&& candidate.path == file.path
+				&& candidate.rel_path == file.rel_path
+				&& candidate.anchor == file.anchor
+				&& candidate.lang == file.lang
+		})?;
 	let indexed = material.files.get(file_idx)?;
 	(indexed.source_root == file.source).then_some(indexed)
 }
@@ -276,7 +300,7 @@ impl CheckWorkspace for IndexedCheckWorkspace {
 		file: &environment::SourceFile,
 		_ctx: &environment::ExtractContext,
 	) -> anyhow::Result<(String, CodeGraph, Option<ParsedDocument>)> {
-		let indexed = indexed_source_file(&self.material, file)
+		let indexed = indexed_source_file(self, file)
 			.ok_or_else(|| anyhow::anyhow!("cannot read {}: not indexed", file.path.display()))?;
 		Ok((indexed.source.clone(), indexed.graph.clone(), None))
 	}
@@ -320,6 +344,14 @@ impl CheckWorkspace for IndexedCheckWorkspace {
 			);
 		}
 		Ok(Some(Arc::clone(&self.snapshot)))
+	}
+
+	fn indexed_source(&self, file: &environment::SourceFile) -> Option<Arc<IndexedSourceFile>> {
+		indexed_source_file(self, file).cloned()
+	}
+
+	fn indexed_snapshot(&self, scheme: &str) -> Option<Arc<WorkspaceSnapshot>> {
+		(scheme == self.snapshot.index.identity_scheme).then(|| Arc::clone(&self.snapshot))
 	}
 }
 
@@ -1124,9 +1156,56 @@ fn check_one_compiled(
 
 struct CheckedSourceFile {
 	file: environment::SourceFile,
-	source: String,
-	graph: CodeGraph,
+	content: CheckedContent,
 	report: FileReport,
+}
+
+enum CheckedContent {
+	Indexed(Arc<IndexedSourceFile>),
+	Extracted {
+		source: String,
+		graph: Box<CodeGraph>,
+		document: Option<ParsedDocument>,
+	},
+}
+
+impl CheckedContent {
+	fn load(
+		file: &environment::SourceFile,
+		ctx: &environment::ExtractContext,
+		workspace: &dyn CheckWorkspace,
+	) -> anyhow::Result<Self> {
+		if let Some(indexed) = workspace.indexed_source(file) {
+			return Ok(Self::Indexed(indexed));
+		}
+		let (source, graph, document) = workspace.source_graph(file, ctx)?;
+		Ok(Self::Extracted {
+			source,
+			graph: Box::new(graph),
+			document,
+		})
+	}
+
+	fn source(&self) -> &str {
+		match self {
+			Self::Indexed(indexed) => &indexed.source,
+			Self::Extracted { source, .. } => source,
+		}
+	}
+
+	fn graph(&self) -> &CodeGraph {
+		match self {
+			Self::Indexed(indexed) => &indexed.graph,
+			Self::Extracted { graph, .. } => graph,
+		}
+	}
+
+	fn take_document(&mut self) -> Option<ParsedDocument> {
+		match self {
+			Self::Indexed(_) => None,
+			Self::Extracted { document, .. } => document.take(),
+		}
+	}
 }
 
 fn check_source_file_compiled(
@@ -1134,11 +1213,13 @@ fn check_source_file_compiled(
 	ctx: &environment::ExtractContext,
 	check_ctx: &CompiledCheck<'_>,
 ) -> anyhow::Result<CheckedSourceFile> {
-	let (source, graph, document) = check_ctx.workspace.source_graph(file, ctx)?;
+	let mut content = CheckedContent::load(file, ctx, check_ctx.workspace)?;
+	let document = content.take_document();
+	let (graph, source) = (content.graph(), content.source());
 	let (raw, mut rule_reports) =
 		check::evaluate_and_report_compiled(check::CompiledEvaluationInput {
-			graph: &graph,
-			source: &source,
+			graph,
+			source,
 			lang: file.lang,
 			scheme: check_ctx.scheme,
 			compiled: check_ctx.compiled,
@@ -1146,14 +1227,13 @@ fn check_source_file_compiled(
 			parsed_document: document.as_ref(),
 			include_report: check_ctx.report,
 		});
-	let violations = check::apply_suppressions(&graph, &source, raw);
+	let violations = check::apply_suppressions(graph, source, raw);
 	if check_ctx.report {
 		align_report_violations_with_suppressions(&mut rule_reports, &violations);
 	}
 	Ok(CheckedSourceFile {
 		file: file.clone(),
-		source,
-		graph,
+		content,
 		report: FileReport {
 			path: file.path.clone(),
 			violations,
@@ -1369,6 +1449,16 @@ fn apply_workspace_rules(
 			report,
 		)?;
 		(evaluation, Some(source_map))
+	} else if let Some(snapshot) = workspace.indexed_snapshot(scheme) {
+		let source_map = linked_source_map(&snapshot, checked);
+		let universe = linked_symbol_universe(&snapshot, &source_map);
+		let evaluation = crate::check::workspace_eval::evaluate_workspace_rules_in(
+			&snapshot.index.inventory,
+			&universe,
+			&compiled,
+			report,
+		);
+		(evaluation, Some(source_map))
 	} else {
 		let generation = ResourceGeneration::new(0);
 		let sources = workspace_source_records(checked);
@@ -1492,8 +1582,8 @@ fn workspace_symbol_records(
 			Arc::from(environment::symbol_records_for_graph(
 				file_idx,
 				SourceId::at(file_idx),
-				&checked.graph,
-				&checked.source,
+				checked.content.graph(),
+				checked.content.source(),
 				checked.file.lang,
 				scheme,
 			))
@@ -1526,8 +1616,8 @@ fn merge_workspace_violations(
 			.into_iter()
 			.partition(|violation| violation.source_suppression);
 		let mut suppressible = check::apply_suppressions(
-			&checked.graph,
-			&checked.source,
+			checked.content.graph(),
+			checked.content.source(),
 			suppressible
 				.into_iter()
 				.map(|violation| violation.violation)

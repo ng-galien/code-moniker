@@ -1,6 +1,6 @@
 // code-moniker: ignore-file[smell-clone-reflex]
 // Rule compilation builds owned executable specs from borrowed configuration entries.
-use std::cell::{Cell, OnceCell, RefCell};
+use std::cell::{Cell, LazyCell, OnceCell, RefCell};
 use std::collections::HashMap;
 use std::rc::Rc;
 
@@ -25,6 +25,7 @@ use code_moniker_core::core::shape::Shape;
 use code_moniker_core::core::uri::{UriConfig, to_uri};
 use code_moniker_core::lang::{Lang, ParsedDocument};
 use code_moniker_workspace::lines::line_range;
+use rustc_hash::FxHashMap;
 
 use collection::{collection_has_pair_binding, eval_collection_comparison, eval_collection_size};
 use layout::eval_vertical_layout;
@@ -35,7 +36,7 @@ use local::{
 };
 use metrics::eval_metric;
 use pairs::{eval_pair_count, eval_pair_quantifier};
-use value::{Value, apply_op, apply_op_values, number_expr_label};
+use value::{Operand, Value, apply_op, apply_op_values, number_expr_label};
 
 type AstItemsByDef<'a> = RefCell<HashMap<usize, Result<Rc<AstScopeIndex<'a>>, AstScopeError>>>;
 
@@ -170,10 +171,10 @@ fn with_eval_ctx<T>(
 		uri_cfg: UriConfig {
 			scheme: input.scheme,
 		},
-		parent_counts: parent_counts_by_kind(input.graph),
-		children_by_parent: children_by_parent(input.graph),
-		out_refs_by_source: out_refs_by_source(input.graph),
-		in_refs_by_target: in_refs_by_target(input.graph),
+		parent_counts: on_demand(input.graph, parent_counts_by_kind),
+		children_by_parent: on_demand(input.graph, children_by_parent),
+		out_refs_by_source: on_demand(input.graph, out_refs_by_source),
+		in_refs_by_target: on_demand(input.graph, in_refs_by_target),
 		defs_by_kind,
 		defs_by_shape,
 		comment_ends: if need_doc_anchors {
@@ -585,12 +586,12 @@ fn eval_single_def_rule(
 ) {
 	let (result, premise) =
 		eval_compiled_rule_with_premise(rule, target.scope.record, target.scope.idx, ctx);
-	if matches!(premise, Some(NodeOutcome::Pass)) {
+	if matches!(premise, Some(Truth::Pass)) {
 		report.antecedent_matches = Some(report.antecedent_matches.unwrap_or(0) + 1);
 	}
 	match result {
 		Ok(NodeOutcome::Pass) => {
-			if premise.is_none() || matches!(premise, Some(NodeOutcome::Pass)) {
+			if premise.is_none() || matches!(premise, Some(Truth::Pass)) {
 				report.matches += 1;
 			}
 		}
@@ -654,13 +655,13 @@ impl RuleReport {
 		}
 	}
 
-	fn record(&mut self, outcome: NodeOutcome, premise: Option<NodeOutcome>) {
-		if matches!(premise, Some(NodeOutcome::Pass)) {
+	fn record(&mut self, outcome: NodeOutcome, premise: Option<Truth>) {
+		if matches!(premise, Some(Truth::Pass)) {
 			self.antecedent_matches = Some(self.antecedent_matches.unwrap_or(0) + 1);
 		}
 		match outcome {
 			NodeOutcome::Pass => {
-				if premise.is_none() || matches!(premise, Some(NodeOutcome::Pass)) {
+				if premise.is_none() || matches!(premise, Some(Truth::Pass)) {
 					self.matches += 1;
 				}
 			}
@@ -682,6 +683,16 @@ fn implication_premise(rule: &CompiledRule) -> Option<&Node> {
 	}
 }
 
+/// Graph index built by the first rule that reads it, if any does.
+type OnDemand<'g, T> = LazyCell<T, Box<dyn FnOnce() -> T + 'g>>;
+
+fn on_demand<'g, T>(graph: &'g CodeGraph, build: fn(&'g CodeGraph) -> T) -> OnDemand<'g, T>
+where
+	T: 'g,
+{
+	LazyCell::new(Box::new(move || build(graph)))
+}
+
 struct EvalCtx<'g, 'src> {
 	graph: &'g CodeGraph,
 	requirements: Option<&'g dyn RequirementResolver>,
@@ -689,10 +700,10 @@ struct EvalCtx<'g, 'src> {
 	lang: Lang,
 	ast_document: Option<&'src ParsedDocument>,
 	uri_cfg: UriConfig<'src>,
-	parent_counts: HashMap<(usize, &'g [u8]), u32>,
-	children_by_parent: HashMap<usize, Vec<usize>>,
-	out_refs_by_source: HashMap<usize, Vec<usize>>,
-	in_refs_by_target: HashMap<Vec<u8>, Vec<usize>>,
+	parent_counts: OnDemand<'g, FxHashMap<(usize, &'g [u8]), u32>>,
+	children_by_parent: OnDemand<'g, FxHashMap<usize, Vec<usize>>>,
+	out_refs_by_source: OnDemand<'g, FxHashMap<usize, Vec<usize>>>,
+	in_refs_by_target: OnDemand<'g, FxHashMap<&'g [u8], Vec<usize>>>,
 	defs_by_kind: HashMap<&'g [u8], Vec<usize>>,
 	defs_by_shape: HashMap<&'static str, Vec<usize>>,
 	comment_ends: Vec<u32>,
@@ -1335,15 +1346,15 @@ fn eval_compiled_rule_with_premise(
 	d: &DefRecord,
 	def_idx: usize,
 	ctx: &EvalCtx<'_, '_>,
-) -> (Result<NodeOutcome, AstScopeError>, Option<NodeOutcome>) {
+) -> (Result<NodeOutcome, AstScopeError>, Option<Truth>) {
 	ctx.ast_scope_error.set(None);
 	let (outcome, premise) = match &rule.root {
 		Node::Implies(premise, consequent) => {
-			let premise_outcome = eval_node(premise, d, def_idx, ctx);
-			let overall = match &premise_outcome {
-				NodeOutcome::Pass => eval_node(consequent, d, def_idx, ctx),
-				NodeOutcome::Fail(_) => NodeOutcome::Pass,
-				NodeOutcome::NotApplicable => NodeOutcome::NotApplicable,
+			let premise_outcome: Truth = eval_node(premise, d, def_idx, ctx);
+			let overall = match premise_outcome {
+				Truth::Pass => eval_node(consequent, d, def_idx, ctx),
+				Truth::Fail => NodeOutcome::Pass,
+				Truth::NotApplicable => NodeOutcome::NotApplicable,
 			};
 			(overall, Some(premise_outcome))
 		}
@@ -1412,14 +1423,14 @@ fn eval_ref_rule_with_premise(
 	root: &Node,
 	r: &code_moniker_core::core::code_graph::RefRecord,
 	ctx: &EvalCtx<'_, '_>,
-) -> (NodeOutcome, Option<NodeOutcome>) {
+) -> (NodeOutcome, Option<Truth>) {
 	match root {
 		Node::Implies(premise, consequent) => {
-			let premise_outcome = eval_ref_node(premise, r, ctx);
-			let overall = match &premise_outcome {
-				NodeOutcome::Pass => eval_ref_node(consequent, r, ctx),
-				NodeOutcome::Fail(_) => NodeOutcome::Pass,
-				NodeOutcome::NotApplicable => NodeOutcome::NotApplicable,
+			let premise_outcome: Truth = eval_ref_node(premise, r, ctx);
+			let overall = match premise_outcome {
+				Truth::Pass => eval_ref_node(consequent, r, ctx),
+				Truth::Fail => NodeOutcome::Pass,
+				Truth::NotApplicable => NodeOutcome::NotApplicable,
 			};
 			(overall, Some(premise_outcome))
 		}
@@ -1505,20 +1516,20 @@ fn build_ref_violation(
 	}
 }
 
-fn eval_ref_node(
+fn eval_ref_node<O: Verdict>(
 	node: &Node,
 	r: &code_moniker_core::core::code_graph::RefRecord,
 	ctx: &EvalCtx<'_, '_>,
-) -> NodeOutcome {
+) -> O {
 	eval_ref_node_with_current(node, r, r, ctx)
 }
 
-fn eval_ref_node_with_current(
+fn eval_ref_node_with_current<O: Verdict>(
 	node: &Node,
 	r: &code_moniker_core::core::code_graph::RefRecord,
 	current: &code_moniker_core::core::code_graph::RefRecord,
 	ctx: &EvalCtx<'_, '_>,
-) -> NodeOutcome {
+) -> O {
 	walk_node(
 		node,
 		&|a| eval_ref_atom(a, r, current, ctx),
@@ -1551,8 +1562,8 @@ fn eval_ref_atom(
 			AtomOutcome::Pass
 		} else {
 			AtomOutcome::Fail {
-				actual: "collection mismatch".into(),
-				expected: format!("{:?}", atom.op),
+				actual: Operand::Text("collection mismatch".to_string()),
+				expected: Operand::Text(format!("{:?}", atom.op)),
 				position: None,
 			}
 		};
@@ -1564,21 +1575,21 @@ fn eval_ref_atom(
 		let Some(rhs_val) = resolve_ref_lhs(*other, r, ctx) else {
 			return AtomOutcome::NotApplicable;
 		};
-		return apply_op_values(&value, atom.op, &rhs_val);
+		return apply_op_values(value, atom.op, rhs_val);
 	}
 	if let Rhs::CurrentProjection(other) = &atom.rhs {
 		let Some(rhs_val) = resolve_ref_lhs(*other, current, ctx) else {
 			return AtomOutcome::NotApplicable;
 		};
-		return apply_op_values(&value, atom.op, &rhs_val);
+		return apply_op_values(value, atom.op, rhs_val);
 	}
 	if let Rhs::Number(expr) = &atom.rhs {
 		let Some(rhs_val) = eval_number_expr_ref(expr, r, ctx).map(Value::Number) else {
 			return AtomOutcome::NotApplicable;
 		};
-		return apply_op_values(&value, atom.op, &rhs_val);
+		return apply_op_values(value, atom.op, rhs_val);
 	}
-	apply_op(&value, atom)
+	apply_op(value, atom)
 }
 
 fn eval_ref_lhs_expr_value(
@@ -2027,125 +2038,186 @@ enum NodeOutcome {
 enum AtomOutcome {
 	Pass,
 	Fail {
-		actual: String,
-		expected: String,
+		actual: Operand,
+		expected: Operand,
 		position: Option<Position>,
 	},
 	NotApplicable,
 }
 
+/// Bare verdict of a node, for the callers that never report the failure.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum Truth {
+	Pass,
+	Fail,
+	NotApplicable,
+}
+
+/// What a node evaluation yields: a full outcome with its failure, or the
+/// verdict alone.
+trait Verdict: Sized {
+	const PASS: Self;
+	const NOT_APPLICABLE: Self;
+
+	fn truth(&self) -> Truth;
+	fn from_atom(atom: &Atom, outcome: AtomOutcome) -> Self;
+	fn from_outcome(outcome: NodeOutcome) -> Self;
+	fn negated_pass(inner: &Node) -> Self;
+}
+
+impl Verdict for Truth {
+	const PASS: Self = Self::Pass;
+	const NOT_APPLICABLE: Self = Self::NotApplicable;
+
+	fn truth(&self) -> Truth {
+		*self
+	}
+
+	fn from_atom(_: &Atom, outcome: AtomOutcome) -> Self {
+		match outcome {
+			AtomOutcome::Pass => Self::Pass,
+			AtomOutcome::Fail { .. } => Self::Fail,
+			AtomOutcome::NotApplicable => Self::NotApplicable,
+		}
+	}
+
+	fn from_outcome(outcome: NodeOutcome) -> Self {
+		outcome.truth()
+	}
+
+	fn negated_pass(_: &Node) -> Self {
+		Self::Fail
+	}
+}
+
+impl Verdict for NodeOutcome {
+	const PASS: Self = Self::Pass;
+	const NOT_APPLICABLE: Self = Self::NotApplicable;
+
+	fn truth(&self) -> Truth {
+		match self {
+			Self::Pass => Truth::Pass,
+			Self::Fail(_) => Truth::Fail,
+			Self::NotApplicable => Truth::NotApplicable,
+		}
+	}
+
+	fn from_atom(atom: &Atom, outcome: AtomOutcome) -> Self {
+		match outcome {
+			AtomOutcome::Pass => Self::Pass,
+			AtomOutcome::Fail {
+				actual,
+				expected,
+				position,
+			} => Self::Fail(Failure {
+				atom_raw: atom.raw.clone(),
+				lhs_label: describe_lhs(&atom.lhs).to_string(),
+				actual: actual.render(atom),
+				expected: expected.render(atom),
+				def_idx: None,
+				position,
+				details: None,
+			}),
+			AtomOutcome::NotApplicable => Self::NotApplicable,
+		}
+	}
+
+	fn from_outcome(outcome: NodeOutcome) -> Self {
+		outcome
+	}
+
+	fn negated_pass(inner: &Node) -> Self {
+		Self::Fail(Failure {
+			atom_raw: format!("NOT ({})", describe_node(inner)),
+			lhs_label: "NOT".to_string(),
+			actual: "true".to_string(),
+			expected: "false".to_string(),
+			def_idx: None,
+			position: None,
+			details: None,
+		})
+	}
+}
+
 /// Trivalent-logic walker shared by def/ref/segment evaluators. `atom_eval`
 /// produces the atom leaf outcome; `quant_eval` handles `Node::Quantifier`
 /// (scopes that can't iterate, like ref and segment, return NotApplicable).
-fn walk_node<A, Q, R, L>(
+fn walk_node<O, A, Q, R, L>(
 	node: &Node,
 	atom_eval: &A,
 	quant_eval: &Q,
 	require_eval: &R,
 	layout_eval: &L,
-) -> NodeOutcome
+) -> O
 where
+	O: Verdict,
 	A: Fn(&Atom) -> AtomOutcome,
 	Q: Fn(QuantKind, &Domain, &Node) -> NodeOutcome,
 	R: Fn(&str) -> NodeOutcome,
 	L: Fn(&VerticalLayout) -> NodeOutcome,
 {
 	match node {
-		Node::Atom(atom) => match atom_eval(atom) {
-			AtomOutcome::Pass => NodeOutcome::Pass,
-			AtomOutcome::Fail {
-				actual,
-				expected,
-				position,
-			} => NodeOutcome::Fail(Failure {
-				atom_raw: atom.raw.clone(),
-				lhs_label: describe_lhs(&atom.lhs).to_string(),
-				actual,
-				expected,
-				def_idx: None,
-				position,
-				details: None,
-			}),
-			AtomOutcome::NotApplicable => NodeOutcome::NotApplicable,
-		},
+		Node::Atom(atom) => O::from_atom(atom, atom_eval(atom)),
 		Node::And(children) => {
 			let mut na = false;
 			for c in children {
-				match walk_node(c, atom_eval, quant_eval, require_eval, layout_eval) {
-					NodeOutcome::Pass => {}
-					NodeOutcome::Fail(f) => return NodeOutcome::Fail(f),
-					NodeOutcome::NotApplicable => na = true,
+				let outcome: O = walk_node(c, atom_eval, quant_eval, require_eval, layout_eval);
+				match outcome.truth() {
+					Truth::Pass => {}
+					Truth::Fail => return outcome,
+					Truth::NotApplicable => na = true,
 				}
 			}
-			if na {
-				NodeOutcome::NotApplicable
-			} else {
-				NodeOutcome::Pass
-			}
+			if na { O::NOT_APPLICABLE } else { O::PASS }
 		}
 		Node::Or(children) => {
-			let mut last_fail: Option<Failure> = None;
+			let mut last_fail: Option<O> = None;
 			let mut na = false;
 			for c in children {
-				match walk_node(c, atom_eval, quant_eval, require_eval, layout_eval) {
-					NodeOutcome::Pass => return NodeOutcome::Pass,
-					NodeOutcome::Fail(f) => last_fail = Some(f),
-					NodeOutcome::NotApplicable => na = true,
+				let outcome: O = walk_node(c, atom_eval, quant_eval, require_eval, layout_eval);
+				match outcome.truth() {
+					Truth::Pass => return O::PASS,
+					Truth::Fail => last_fail = Some(outcome),
+					Truth::NotApplicable => na = true,
 				}
 			}
-			if na {
-				NodeOutcome::NotApplicable
-			} else if let Some(f) = last_fail {
-				NodeOutcome::Fail(f)
-			} else {
-				NodeOutcome::NotApplicable
-			}
+			last_fail.filter(|_| !na).unwrap_or(O::NOT_APPLICABLE)
 		}
 		Node::Not(inner) => {
 			match walk_node(inner, atom_eval, quant_eval, require_eval, layout_eval) {
-				NodeOutcome::Pass => NodeOutcome::Fail(Failure {
-					atom_raw: format!("NOT ({})", describe_node(inner)),
-					lhs_label: "NOT".to_string(),
-					actual: "true".to_string(),
-					expected: "false".to_string(),
-					def_idx: None,
-					position: None,
-					details: None,
-				}),
-				NodeOutcome::Fail(_) => NodeOutcome::Pass,
-				NodeOutcome::NotApplicable => NodeOutcome::NotApplicable,
+				Truth::Pass => O::negated_pass(inner),
+				Truth::Fail => O::PASS,
+				Truth::NotApplicable => O::NOT_APPLICABLE,
 			}
 		}
 		Node::Implies(prem, cons) => {
 			match walk_node(prem, atom_eval, quant_eval, require_eval, layout_eval) {
-				NodeOutcome::Pass => {
-					walk_node(cons, atom_eval, quant_eval, require_eval, layout_eval)
-				}
-				NodeOutcome::Fail(_) => NodeOutcome::Pass,
-				NodeOutcome::NotApplicable => NodeOutcome::NotApplicable,
+				Truth::Pass => walk_node(cons, atom_eval, quant_eval, require_eval, layout_eval),
+				Truth::Fail => O::PASS,
+				Truth::NotApplicable => O::NOT_APPLICABLE,
 			}
 		}
-		Node::Require(pattern) => require_eval(pattern),
-		Node::VerticalLayout(layout) => layout_eval(layout),
+		Node::Require(pattern) => O::from_outcome(require_eval(pattern)),
+		Node::VerticalLayout(layout) => O::from_outcome(layout_eval(layout)),
 		Node::Quantifier {
 			kind,
 			domain,
 			filter,
-		} => quant_eval(*kind, domain, filter),
+		} => O::from_outcome(quant_eval(*kind, domain, filter)),
 	}
 }
 
-fn eval_node(node: &Node, d: &DefRecord, def_idx: usize, ctx: &EvalCtx<'_, '_>) -> NodeOutcome {
+fn eval_node<O: Verdict>(node: &Node, d: &DefRecord, def_idx: usize, ctx: &EvalCtx<'_, '_>) -> O {
 	eval_node_with_self(node, d, def_idx, def_idx, ctx)
 }
 
-fn eval_node_with_self(
+fn eval_node_with_self<O: Verdict>(
 	node: &Node,
 	d: &DefRecord,
 	def_idx: usize,
 	self_idx: usize,
 	ctx: &EvalCtx<'_, '_>,
-) -> NodeOutcome {
+) -> O {
 	walk_node(
 		node,
 		&|a| eval_atom(a, d, def_idx, self_idx, ctx),
@@ -2513,7 +2585,7 @@ fn eval_count_ref(
 				DomainItem::Ref { record } => {
 					matches!(
 						eval_ref_node_with_current(filter, record, r, ctx),
-						NodeOutcome::Pass
+						Truth::Pass
 					)
 				}
 				DomainItem::Def {
@@ -2521,13 +2593,13 @@ fn eval_count_ref(
 					def,
 				} => matches!(
 					eval_node_with_self(filter, def, *idx, r.source, ctx),
-					NodeOutcome::Pass
+					Truth::Pass
 				),
 				DomainItem::Def { idx: None, def } => {
-					matches!(eval_external_def_node(filter, def, ctx), NodeOutcome::Pass)
+					matches!(eval_external_def_node(filter, def, ctx), Truth::Pass)
 				}
 				DomainItem::Segment { kind, name } => {
-					matches!(eval_node_segment(filter, kind, name), NodeOutcome::Pass)
+					matches!(eval_node_segment(filter, kind, name), Truth::Pass)
 				}
 			}
 		})
@@ -2563,7 +2635,10 @@ fn count_children_filtered(
 		if cd.kind.as_ref() != kind.as_bytes() {
 			continue;
 		}
-		if let NodeOutcome::Pass = eval_node_with_self(filter, cd, ci, self_idx, ctx) {
+		if matches!(
+			eval_node_with_self(filter, cd, ci, self_idx, ctx),
+			Truth::Pass
+		) {
 			n += 1;
 		}
 	}
@@ -2589,7 +2664,10 @@ fn count_children_by_shape(
 		match filter {
 			None => n += 1,
 			Some(node) => {
-				if let NodeOutcome::Pass = eval_node_with_self(node, cd, ci, self_idx, ctx) {
+				if matches!(
+					eval_node_with_self(node, cd, ci, self_idx, ctx),
+					Truth::Pass
+				) {
 					n += 1;
 				}
 			}
@@ -2608,7 +2686,7 @@ fn count_segments(d: &DefRecord, filter: Option<&Node>) -> u32 {
 		match filter {
 			None => n += 1,
 			Some(node) => {
-				if let NodeOutcome::Pass = eval_node_segment(node, seg.kind, seg.name) {
+				if matches!(eval_node_segment(node, seg.kind, seg.name), Truth::Pass) {
 					n += 1;
 				}
 			}
@@ -2632,7 +2710,7 @@ fn count_out_refs(
 		match filter {
 			None => n += 1,
 			Some(node) => {
-				if let NodeOutcome::Pass = eval_ref_node(node, r, ctx) {
+				if matches!(eval_ref_node(node, r, ctx), Truth::Pass) {
 					n += 1;
 				}
 			}
@@ -2652,7 +2730,7 @@ fn count_in_refs(d: &DefRecord, filter: Option<&Node>, ctx: &EvalCtx<'_, '_>) ->
 		match filter {
 			None => n += 1,
 			Some(node) => {
-				if let NodeOutcome::Pass = eval_ref_node(node, r, ctx) {
+				if matches!(eval_ref_node(node, r, ctx), Truth::Pass) {
 					n += 1;
 				}
 			}
@@ -2688,10 +2766,7 @@ fn eval_quantifier_def(
 		Domain::Segments => {
 			for seg in scope.record.moniker.as_view().segments() {
 				total += 1;
-				if matches!(
-					eval_node_segment(filter, seg.kind, seg.name),
-					NodeOutcome::Pass
-				) {
+				if matches!(eval_node_segment(filter, seg.kind, seg.name), Truth::Pass) {
 					passes += 1;
 				}
 			}
@@ -2708,7 +2783,7 @@ fn eval_quantifier_def(
 			for &ri in ref_idxs {
 				let r = ctx.graph.ref_at(ri);
 				total += 1;
-				if matches!(eval_ref_node(filter, r, ctx), NodeOutcome::Pass) {
+				if matches!(eval_ref_node(filter, r, ctx), Truth::Pass) {
 					passes += 1;
 				}
 			}
@@ -2726,7 +2801,7 @@ fn eval_quantifier_def(
 			for &ri in ref_idxs {
 				let r = ctx.graph.ref_at(ri);
 				total += 1;
-				if matches!(eval_ref_node(filter, r, ctx), NodeOutcome::Pass) {
+				if matches!(eval_ref_node(filter, r, ctx), Truth::Pass) {
 					passes += 1;
 				}
 			}
@@ -2870,7 +2945,7 @@ fn eval_def_domain_quantifier(
 	}
 }
 
-fn eval_external_def_node(node: &Node, def: &DefRecord, ctx: &EvalCtx<'_, '_>) -> NodeOutcome {
+fn eval_external_def_node<O: Verdict>(node: &Node, def: &DefRecord, ctx: &EvalCtx<'_, '_>) -> O {
 	walk_node(
 		node,
 		&|atom| eval_external_def_atom(atom, def, ctx),
@@ -2890,12 +2965,12 @@ fn eval_external_def_atom(atom: &Atom, def: &DefRecord, ctx: &EvalCtx<'_, '_>) -
 	if let Rhs::Projection(rhs) = &atom.rhs
 		&& let Some(rhs_value) = project_def_lhs_value(None, def, *rhs, ctx)
 	{
-		return apply_op_values(&value, atom.op, &rhs_value);
+		return apply_op_values(value, atom.op, rhs_value);
 	}
-	apply_op(&value, atom)
+	apply_op(value, atom)
 }
 
-fn eval_node_segment(node: &Node, seg_kind: &[u8], seg_name: &[u8]) -> NodeOutcome {
+fn eval_node_segment<O: Verdict>(node: &Node, seg_kind: &[u8], seg_name: &[u8]) -> O {
 	walk_node(
 		node,
 		&|a| eval_atom_segment(a, seg_kind, seg_name),
@@ -2933,15 +3008,15 @@ fn eval_atom_segment(atom: &Atom, seg_kind: &[u8], seg_name: &[u8]) -> AtomOutco
 			),
 			_ => return AtomOutcome::NotApplicable,
 		};
-		return apply_op_values(&value, atom.op, &rhs_val);
+		return apply_op_values(value, atom.op, rhs_val);
 	}
 	if let Rhs::Number(expr) = &atom.rhs {
 		let Some(rhs_val) = eval_number_expr_segment(expr).map(Value::Number) else {
 			return AtomOutcome::NotApplicable;
 		};
-		return apply_op_values(&value, atom.op, &rhs_val);
+		return apply_op_values(value, atom.op, rhs_val);
 	}
-	apply_op(&value, atom)
+	apply_op(value, atom)
 }
 
 fn eval_atom(
@@ -2968,8 +3043,8 @@ fn eval_atom(
 			AtomOutcome::Pass
 		} else {
 			AtomOutcome::Fail {
-				actual: "collection mismatch".to_string(),
-				expected: format!("{:?}", atom.op).to_ascii_lowercase(),
+				actual: Operand::Text("collection mismatch".to_string()),
+				expected: Operand::Text(format!("{:?}", atom.op).to_ascii_lowercase()),
 				position: None,
 			}
 		};
@@ -3006,13 +3081,13 @@ fn eval_atom(
 		let Some(rhs_val) = resolve_def_lhs(*other, d, ctx) else {
 			return AtomOutcome::NotApplicable;
 		};
-		return apply_op_values(&value, atom.op, &rhs_val);
+		return apply_op_values(value, atom.op, rhs_val);
 	}
 	if let Rhs::CurrentProjection(other) = &atom.rhs {
 		let Some(rhs_val) = resolve_def_lhs(*other, ctx.graph.def_at(self_idx), ctx) else {
 			return AtomOutcome::NotApplicable;
 		};
-		return apply_op_values(&value, atom.op, &rhs_val);
+		return apply_op_values(value, atom.op, rhs_val);
 	}
 	let mut outcome = if let Rhs::Number(expr) = &atom.rhs {
 		let Some(rhs_val) =
@@ -3020,9 +3095,9 @@ fn eval_atom(
 		else {
 			return AtomOutcome::NotApplicable;
 		};
-		apply_op_values(&value, atom.op, &rhs_val)
+		apply_op_values(value, atom.op, rhs_val)
 	} else {
-		apply_op(&value, atom)
+		apply_op(value, atom)
 	};
 	if matches!(outcome, AtomOutcome::Fail { .. })
 		&& let LhsExpr::Number(NumberExpr::Count {
@@ -3089,8 +3164,8 @@ fn ast_count_failure_position(
 		.map(|item_idx| index.items[item_idx].position())
 }
 
-fn children_by_parent(graph: &CodeGraph) -> HashMap<usize, Vec<usize>> {
-	let mut m: HashMap<usize, Vec<usize>> = HashMap::new();
+fn children_by_parent(graph: &CodeGraph) -> FxHashMap<usize, Vec<usize>> {
+	let mut m: FxHashMap<usize, Vec<usize>> = FxHashMap::default();
 	for (idx, d) in graph.defs().enumerate() {
 		if let Some(p) = d.parent {
 			m.entry(p).or_default().push(idx);
@@ -3099,26 +3174,24 @@ fn children_by_parent(graph: &CodeGraph) -> HashMap<usize, Vec<usize>> {
 	m
 }
 
-fn out_refs_by_source(graph: &CodeGraph) -> HashMap<usize, Vec<usize>> {
-	let mut m: HashMap<usize, Vec<usize>> = HashMap::new();
+fn out_refs_by_source(graph: &CodeGraph) -> FxHashMap<usize, Vec<usize>> {
+	let mut m: FxHashMap<usize, Vec<usize>> = FxHashMap::default();
 	for (idx, r) in graph.refs().enumerate() {
 		m.entry(r.source).or_default().push(idx);
 	}
 	m
 }
 
-fn in_refs_by_target(graph: &CodeGraph) -> HashMap<Vec<u8>, Vec<usize>> {
-	let mut m: HashMap<Vec<u8>, Vec<usize>> = HashMap::new();
+fn in_refs_by_target(graph: &CodeGraph) -> FxHashMap<&[u8], Vec<usize>> {
+	let mut m: FxHashMap<&[u8], Vec<usize>> = FxHashMap::default();
 	for (idx, r) in graph.refs().enumerate() {
-		m.entry(r.target.as_encoded().to_vec())
-			.or_default()
-			.push(idx);
+		m.entry(r.target.as_encoded()).or_default().push(idx);
 	}
 	m
 }
 
-fn parent_counts_by_kind(graph: &CodeGraph) -> HashMap<(usize, &[u8]), u32> {
-	let mut m: HashMap<(usize, &[u8]), u32> = HashMap::new();
+fn parent_counts_by_kind(graph: &CodeGraph) -> FxHashMap<(usize, &[u8]), u32> {
+	let mut m: FxHashMap<(usize, &[u8]), u32> = FxHashMap::default();
 	for d in graph.defs() {
 		if let Some(p) = d.parent {
 			*m.entry((p, d.kind.as_ref())).or_insert(0) += 1;

@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::path::PathBuf;
 
 use code_moniker_query::{
@@ -11,8 +11,11 @@ use code_moniker_query::{
 };
 use code_moniker_workspace::glob::FilePathFilter;
 use code_moniker_workspace::snapshot::{
-	ExternalReferenceOrigin, ReferenceId, SymbolRecord, WorkspaceSnapshot, WorkspaceView,
+	ExternalReferenceOrigin, RecordTable, ReferenceId, ReferenceRecord, SourceFileRecord, SourceId,
+	SourceView, SymbolId, SymbolRecord, SymbolView, UnresolvedReason, WorkspaceSnapshot,
+	WorkspaceView,
 };
+use rustc_hash::FxHashMap;
 
 use super::graph::{navigable_anchor, resolved_reference_target};
 use crate::helpers::{DEFAULT_SCHEME, selected_roots, symbol_dto};
@@ -131,15 +134,13 @@ fn identity_segments_scoped(
 	path_filter: &FilePathFilter,
 ) -> Vec<IdentitySegmentDto> {
 	let sources_view = WorkspaceView::new(snapshot).sources();
+	let mut files = SelectedFiles::new(snapshot, path_filter);
 	let mut groups: BTreeMap<&str, SegmentAgg> = BTreeMap::new();
 	for symbol in snapshot.index.symbols.iter() {
 		if !symbol.navigable {
 			continue;
 		}
-		let Some(source) = sources_view.record(&symbol.source) else {
-			continue;
-		};
-		if !path_filter.matches(&source.rel_path) {
+		if files.selected(symbol.source).is_none() {
 			continue;
 		}
 		let Some(rest) = identity_rest(identity_path(symbol.identity.as_ref()), prefix) else {
@@ -191,76 +192,61 @@ pub(crate) fn identity_graph_response(
 	if nodes.is_empty() {
 		require_known_identity_prefix(snapshot, roots, &prefix)?;
 	}
-	let symbols_view = WorkspaceView::new(snapshot).symbols();
-	let sources_view = WorkspaceView::new(snapshot).sources();
-	let mut edges: BTreeMap<(String, String), (BTreeSet<String>, usize)> = BTreeMap::new();
-	let mut ports_in: BTreeMap<String, (BTreeSet<String>, usize)> = BTreeMap::new();
-	let mut ports_out: BTreeMap<String, (BTreeSet<String>, usize)> = BTreeMap::new();
-	let classifier = UnlinkedClassifier::new(snapshot);
-	let mut unlinked = UnlinkedRefsDto::default();
 	let port_depth = if prefix.is_empty() {
 		1
 	} else {
 		prefix.split('/').count() + 1
 	};
+	let classifier = UnlinkedClassifier::new(snapshot);
+	let mut unlinked = UnlinkedRefsDto::default();
+	let mut anchors = ScopeAnchors::new(snapshot, &path_filter, &prefix, port_depth);
+	let mut edges: FxHashMap<(u32, u32), RelationTally<'_>> = FxHashMap::default();
+	let mut ports_in: FxHashMap<u32, RelationTally<'_>> = FxHashMap::default();
+	let mut ports_out: FxHashMap<u32, RelationTally<'_>> = FxHashMap::default();
 	for reference in snapshot.index.references.iter() {
-		let Some(source) = navigable_anchor(&symbols_view, reference.source_symbol) else {
+		let Some(source) = anchors.locate(reference.source_symbol) else {
 			continue;
 		};
-		let source_selected = sources_view
-			.record(&source.source)
-			.is_some_and(|record| path_filter.matches(&record.rel_path));
-		let source_segment = source_selected
-			.then(|| scope_segment(source, &prefix))
-			.flatten();
 		let Some(target_id) = resolved_reference_target(snapshot, &reference.id) else {
-			if source_segment.is_some() {
+			if matches!(source, AnchorScope::Inside(_)) {
 				classifier.tally(&reference.id, &mut unlinked);
 			}
 			continue;
 		};
-		let Some(target) = navigable_anchor(&symbols_view, target_id) else {
+		let Some(target) = anchors.locate(target_id) else {
 			continue;
 		};
-		let target_selected = sources_view
-			.record(&target.source)
-			.is_some_and(|record| path_filter.matches(&record.rel_path));
-		let kind = reference.kind.as_str();
-		let target_segment = target_selected
-			.then(|| scope_segment(target, &prefix))
-			.flatten();
-		match (source_segment, target_segment) {
-			(Some(from), Some(to)) => {
-				if from != to {
-					let entry = edges.entry((from, to)).or_default();
-					entry.0.insert(kind.to_string());
-					entry.1 += 1;
-				}
+		let tally = match (source, target) {
+			(AnchorScope::Inside(from), AnchorScope::Inside(to)) if from != to => {
+				edges.entry((from, to)).or_default()
 			}
-			(Some(_), None) => bump_port(
-				&mut ports_out,
-				truncate_identity(identity_path(target.identity.as_ref()), port_depth),
-				kind,
-			),
-			(None, Some(_)) => bump_port(
-				&mut ports_in,
-				truncate_identity(identity_path(source.identity.as_ref()), port_depth),
-				kind,
-			),
-			(None, None) => {}
-		}
+			(AnchorScope::Inside(_), AnchorScope::Outside(port)) => {
+				ports_out.entry(port).or_default()
+			}
+			(AnchorScope::Outside(port), AnchorScope::Inside(_)) => {
+				ports_in.entry(port).or_default()
+			}
+			_ => continue,
+		};
+		tally.add(reference.kind.as_str());
 	}
 	let edges = edges
 		.into_iter()
-		.map(|((source, target), (kinds, count))| IdentityGraphEdge {
-			source,
-			target,
-			kinds: kinds.into_iter().collect(),
-			count,
+		.map(|((source, target), tally)| {
+			let pair = (anchors.label(source), anchors.label(target));
+			(pair, tally)
+		})
+		.collect::<BTreeMap<_, _>>()
+		.into_iter()
+		.map(|((source, target), tally)| IdentityGraphEdge {
+			source: source.to_string(),
+			target: target.to_string(),
+			count: tally.count,
+			kinds: tally.into_kinds(),
 		})
 		.collect::<Vec<_>>();
-	let ports_in = into_ports(ports_in);
-	let ports_out = into_ports(ports_out);
+	let ports_in = into_ports(ports_in, &anchors);
+	let ports_out = into_ports(ports_out, &anchors);
 	let graph_page = page_identity_graph(
 		IdentityGraphSections {
 			nodes,
@@ -681,110 +667,267 @@ pub(crate) fn bounded_source_excerpt(source: &str, (start, end): (u32, u32)) -> 
 
 // Classifies references without an in-workspace target so external-by-design
 // links never masquerade as resolution gaps in graph outputs.
-pub(super) struct UnlinkedClassifier {
-	external: HashMap<ReferenceId, ExternalReferenceOrigin>,
-	candidate: HashSet<ReferenceId>,
-	dynamic: HashSet<ReferenceId>,
-	manifest_blocked: HashSet<ReferenceId>,
-	unresolved: HashMap<ReferenceId, code_moniker_workspace::snapshot::UnresolvedReason>,
+pub(super) struct UnlinkedClassifier<'a> {
+	references: &'a RecordTable<ReferenceRecord>,
+	classes: Vec<UnlinkedClass>,
+	unindexed: FxHashMap<ReferenceId, UnlinkedClass>,
 }
 
-impl UnlinkedClassifier {
-	pub(super) fn new(snapshot: &WorkspaceSnapshot) -> Self {
-		Self {
-			external: snapshot
-				.linkage
-				.external
-				.iter()
-				.map(|reference| (reference.reference, reference.origin))
-				.collect(),
-			candidate: snapshot
-				.linkage
-				.candidates
-				.iter()
-				.map(|reference| reference.reference)
-				.collect(),
-			dynamic: snapshot
-				.linkage
-				.dynamic
-				.iter()
-				.map(|reference| reference.reference)
-				.collect(),
-			manifest_blocked: snapshot
-				.linkage
-				.blocked
-				.iter()
-				.chain(snapshot.linkage.manifest_blocked.iter())
-				.map(|reference| reference.reference)
-				.collect(),
-			unresolved: snapshot
-				.linkage
-				.unresolved
-				.iter()
-				.map(|reference| (reference.reference, reference.reason))
-				.collect(),
+#[derive(Clone, Copy, Default)]
+enum UnlinkedClass {
+	#[default]
+	Unclassified,
+	Unresolved(UnresolvedReason),
+	ManifestBlocked,
+	Dynamic,
+	Candidate,
+	External(ExternalReferenceOrigin),
+}
+
+impl<'a> UnlinkedClassifier<'a> {
+	// Later assignments win, so the lists go from the weakest class to the
+	// strongest one.
+	pub(super) fn new(snapshot: &'a WorkspaceSnapshot) -> Self {
+		let linkage = &snapshot.linkage;
+		let references = &snapshot.index.references;
+		let mut classifier = Self {
+			references,
+			classes: vec![UnlinkedClass::default(); references.len()],
+			unindexed: FxHashMap::default(),
+		};
+		for item in &linkage.unresolved {
+			classifier.assign(item.reference, UnlinkedClass::Unresolved(item.reason));
 		}
+		for item in linkage.blocked.iter().chain(&linkage.manifest_blocked) {
+			classifier.assign(item.reference, UnlinkedClass::ManifestBlocked);
+		}
+		for item in &linkage.dynamic {
+			classifier.assign(item.reference, UnlinkedClass::Dynamic);
+		}
+		for item in &linkage.candidates {
+			classifier.assign(item.reference, UnlinkedClass::Candidate);
+		}
+		for item in &linkage.external {
+			classifier.assign(item.reference, UnlinkedClass::External(item.origin));
+		}
+		classifier
+	}
+
+	fn assign(&mut self, reference: ReferenceId, class: UnlinkedClass) {
+		match self.references.position(&reference) {
+			Some(position) => self.classes[position] = class,
+			None => {
+				self.unindexed.insert(reference, class);
+			}
+		}
+	}
+
+	fn class(&self, reference: &ReferenceId) -> UnlinkedClass {
+		self.references
+			.position(reference)
+			.map(|position| self.classes[position])
+			.or_else(|| self.unindexed.get(reference).copied())
+			.unwrap_or_default()
 	}
 
 	pub(super) fn tally(&self, reference: &ReferenceId, unlinked: &mut UnlinkedRefsDto) {
-		if let Some(origin) = self.external.get(reference) {
-			unlinked.external += 1;
-			match origin {
-				ExternalReferenceOrigin::Sdk => unlinked.sdk += 1,
-				ExternalReferenceOrigin::Dependency => unlinked.dependency += 1,
-				ExternalReferenceOrigin::Injected => unlinked.injected_external += 1,
-				ExternalReferenceOrigin::UnknownExternal => unlinked.unknown_external += 1,
+		let reason = match self.class(reference) {
+			UnlinkedClass::External(origin) => {
+				unlinked.external += 1;
+				match origin {
+					ExternalReferenceOrigin::Sdk => unlinked.sdk += 1,
+					ExternalReferenceOrigin::Dependency => unlinked.dependency += 1,
+					ExternalReferenceOrigin::Injected => unlinked.injected_external += 1,
+					ExternalReferenceOrigin::UnknownExternal => unlinked.unknown_external += 1,
+				}
+				return;
 			}
-		} else if self.candidate.contains(reference) {
-			unlinked.candidate += 1;
-		} else if self.dynamic.contains(reference) {
-			unlinked.dynamic += 1;
-		} else if self.manifest_blocked.contains(reference) {
-			unlinked.manifest_blocked += 1;
-		} else {
-			unlinked.unresolved += 1;
-			let reason = self
-				.unresolved
-				.get(reference)
-				.map_or("unclassified", |reason| reason.as_str());
-			*unlinked
-				.unresolved_reasons
-				.entry(reason.to_string())
-				.or_default() += 1;
+			UnlinkedClass::Candidate => {
+				unlinked.candidate += 1;
+				return;
+			}
+			UnlinkedClass::Dynamic => {
+				unlinked.dynamic += 1;
+				return;
+			}
+			UnlinkedClass::ManifestBlocked => {
+				unlinked.manifest_blocked += 1;
+				return;
+			}
+			UnlinkedClass::Unresolved(reason) => reason.as_str(),
+			UnlinkedClass::Unclassified => "unclassified",
+		};
+		unlinked.unresolved += 1;
+		match unlinked.unresolved_reasons.get_mut(reason) {
+			Some(count) => *count += 1,
+			None => {
+				unlinked.unresolved_reasons.insert(reason.to_string(), 1);
+			}
 		}
 	}
 }
 
-// The child identity of the scope that contains this symbol, if any.
-fn scope_segment(symbol: &SymbolRecord, prefix: &str) -> Option<String> {
-	let rest = identity_rest(identity_path(symbol.identity.as_ref()), prefix)?;
+// Where the navigable anchor of a symbol stands relative to the explored
+// scope: inside one of its children, or outside behind a port. Both carry an
+// interned label.
+#[derive(Clone, Copy)]
+enum AnchorScope {
+	Inside(u32),
+	Outside(u32),
+}
+
+struct ScopeAnchors<'a> {
+	symbols: SymbolView<'a>,
+	records: &'a RecordTable<SymbolRecord>,
+	files: SelectedFiles<'a>,
+	prefix: &'a str,
+	port_depth: usize,
+	located: Vec<Vec<Option<Option<AnchorScope>>>>,
+	labels: Vec<&'a str>,
+	label_ids: FxHashMap<&'a str, u32>,
+}
+
+impl<'a> ScopeAnchors<'a> {
+	fn new(
+		snapshot: &'a WorkspaceSnapshot,
+		path_filter: &'a FilePathFilter,
+		prefix: &'a str,
+		port_depth: usize,
+	) -> Self {
+		Self {
+			symbols: WorkspaceView::new(snapshot).symbols(),
+			records: &snapshot.index.symbols,
+			files: SelectedFiles::new(snapshot, path_filter),
+			prefix,
+			port_depth,
+			located: Vec::new(),
+			labels: Vec::new(),
+			label_ids: FxHashMap::default(),
+		}
+	}
+
+	fn locate(&mut self, id: SymbolId) -> Option<AnchorScope> {
+		if let Some(Some(scope)) = self
+			.located
+			.get(id.file())
+			.and_then(|file| file.get(id.def()))
+		{
+			return *scope;
+		}
+		let scope = self.resolve(id);
+		if self.located.len() <= id.file() {
+			self.located.resize_with(id.file() + 1, Vec::new);
+		}
+		let file = &mut self.located[id.file()];
+		if file.is_empty() {
+			file.resize(self.records.file_records(id.file()).len(), None);
+		}
+		if let Some(slot) = file.get_mut(id.def()) {
+			*slot = Some(scope);
+		}
+		scope
+	}
+
+	fn resolve(&mut self, id: SymbolId) -> Option<AnchorScope> {
+		let anchor = navigable_anchor(&self.symbols, id)?;
+		let path = identity_path(anchor.identity.as_ref());
+		let segment = self
+			.files
+			.selected(anchor.source)
+			.is_some()
+			.then(|| scope_segment(path, self.prefix))
+			.flatten();
+		Some(match segment {
+			Some(segment) => AnchorScope::Inside(self.intern(segment)),
+			None => AnchorScope::Outside(self.intern(truncate_identity(path, self.port_depth))),
+		})
+	}
+
+	fn intern(&mut self, label: &'a str) -> u32 {
+		let next = self.labels.len() as u32;
+		let id = *self.label_ids.entry(label).or_insert(next);
+		if id == next {
+			self.labels.push(label);
+		}
+		id
+	}
+
+	fn label(&self, id: u32) -> &'a str {
+		self.labels[id as usize]
+	}
+}
+
+// Path filters are regular expressions: one evaluation per file, not per symbol.
+struct SelectedFiles<'a> {
+	sources: SourceView<'a>,
+	path_filter: &'a FilePathFilter,
+	selected: FxHashMap<SourceId, Option<&'a SourceFileRecord>>,
+}
+
+impl<'a> SelectedFiles<'a> {
+	fn new(snapshot: &'a WorkspaceSnapshot, path_filter: &'a FilePathFilter) -> Self {
+		Self {
+			sources: WorkspaceView::new(snapshot).sources(),
+			path_filter,
+			selected: FxHashMap::default(),
+		}
+	}
+
+	fn selected(&mut self, id: SourceId) -> Option<&'a SourceFileRecord> {
+		*self.selected.entry(id).or_insert_with(|| {
+			self.sources
+				.record(&id)
+				.filter(|record| self.path_filter.matches(&record.rel_path))
+		})
+	}
+}
+
+#[derive(Default)]
+struct RelationTally<'a> {
+	kinds: BTreeSet<&'a str>,
+	count: usize,
+}
+
+impl<'a> RelationTally<'a> {
+	fn add(&mut self, kind: &'a str) {
+		self.kinds.insert(kind);
+		self.count += 1;
+	}
+
+	fn into_kinds(self) -> Vec<String> {
+		self.kinds.into_iter().map(str::to_string).collect()
+	}
+}
+
+// The child identity of the scope that contains this identity path, if any.
+fn scope_segment<'a>(path: &'a str, prefix: &str) -> Option<&'a str> {
+	let rest = identity_rest(path, prefix)?;
 	let segment = rest
 		.split('/')
 		.next()
 		.filter(|segment| !segment.is_empty())?;
-	Some(if prefix.is_empty() {
-		segment.to_string()
-	} else {
-		format!("{prefix}/{segment}")
-	})
+	path.get(..path.len() - rest.len() + segment.len())
 }
 
-fn truncate_identity(path: &str, segments: usize) -> String {
-	path.split('/').take(segments).collect::<Vec<_>>().join("/")
+fn truncate_identity(path: &str, segments: usize) -> &str {
+	path.match_indices('/')
+		.nth(segments.saturating_sub(1))
+		.map_or(path, |(end, _)| &path[..end])
 }
 
-fn bump_port(map: &mut BTreeMap<String, (BTreeSet<String>, usize)>, key: String, kind: &str) {
-	let entry = map.entry(key).or_default();
-	entry.0.insert(kind.to_string());
-	entry.1 += 1;
-}
-
-fn into_ports(map: BTreeMap<String, (BTreeSet<String>, usize)>) -> Vec<IdentityGraphPort> {
-	map.into_iter()
-		.map(|(identity, (kinds, count))| IdentityGraphPort {
-			identity,
-			kinds: kinds.into_iter().collect(),
-			count,
+fn into_ports(
+	ports: FxHashMap<u32, RelationTally<'_>>,
+	anchors: &ScopeAnchors<'_>,
+) -> Vec<IdentityGraphPort> {
+	ports
+		.into_iter()
+		.map(|(port, tally)| (anchors.label(port), tally))
+		.collect::<BTreeMap<_, _>>()
+		.into_iter()
+		.map(|(identity, tally)| IdentityGraphPort {
+			identity: identity.to_string(),
+			count: tally.count,
+			kinds: tally.into_kinds(),
 		})
 		.collect()
 }

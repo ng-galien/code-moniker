@@ -1,7 +1,9 @@
 //! Evaluate structural predicates over the published index and resolved linkage.
 //! No source concatenation and no change to the scope of local predicates.
-use super::value::{apply_op, apply_op_values};
-use super::{Atom, AtomOutcome, Domain, Failure, Node, NodeOutcome, QuantKind, Value, walk_node};
+use super::value::{Operand, apply_op, apply_op_values};
+use super::{
+	Atom, AtomOutcome, Domain, Failure, Node, NodeOutcome, QuantKind, Truth, Value, walk_node,
+};
 use crate::check::expr::{CollectionExpr, CollectionOp, Lhs, LhsExpr, NumberExpr, Op, Rhs};
 use code_moniker_workspace::snapshot::{
 	CodeIndex, LinkageSnapshot, ReferenceId, ReferenceRecord, SymbolId, SymbolRecord,
@@ -133,7 +135,7 @@ impl<'a> IndexedPredicates<'a> {
 		truth(self.node(node, Item::Symbol(id), Item::Symbol(id)))
 	}
 
-	fn node(&self, node: &Node, item: Item<'a>, current: Item<'a>) -> NodeOutcome {
+	fn node(&self, node: &Node, item: Item<'a>, current: Item<'a>) -> Truth {
 		walk_node(
 			node,
 			&|a| self.atom(a, item, current),
@@ -428,17 +430,17 @@ impl<'a> IndexedPredicates<'a> {
 					Rhs::Projection(lhs) => self.scalar(*lhs, item),
 					Rhs::CurrentProjection(lhs) => self.scalar(*lhs, current),
 					Rhs::Number(n) => self.number(n, item, current).map(Value::Number),
-					_ => return apply_op(&value, atom),
+					_ => return apply_op(value, atom),
 				};
 				return rhs.map_or(AtomOutcome::NotApplicable, |rhs| {
-					apply_op_values(&value, atom.op, &rhs)
+					apply_op_values(value, atom.op, rhs)
 				});
 			};
 		match result {
 			Some(true) => AtomOutcome::Pass,
 			Some(false) => AtomOutcome::Fail {
-				actual: "collection mismatch".into(),
-				expected: format!("{:?}", atom.op),
+				actual: Operand::Text("collection mismatch".to_string()),
+				expected: Operand::Text(format!("{:?}", atom.op)),
 				position: None,
 			},
 			None => AtomOutcome::NotApplicable,
@@ -446,11 +448,11 @@ impl<'a> IndexedPredicates<'a> {
 	}
 }
 
-fn truth(outcome: NodeOutcome) -> Option<bool> {
+fn truth(outcome: Truth) -> Option<bool> {
 	match outcome {
-		NodeOutcome::Pass => Some(true),
-		NodeOutcome::Fail(_) => Some(false),
-		NodeOutcome::NotApplicable => None,
+		Truth::Pass => Some(true),
+		Truth::Fail => Some(false),
+		Truth::NotApplicable => None,
 	}
 }
 fn failed() -> NodeOutcome {

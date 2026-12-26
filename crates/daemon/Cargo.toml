@@ -23,6 +23,7 @@ ignore     = { workspace = true }
 jsonrpsee  = { workspace = true }
 tokio      = { workspace = true }
 regex      = { workspace = true }
+rustc-hash = { workspace = true }
 serde      = { workspace = true }
 serde_json = { workspace = true }
 thiserror  = { workspace = true }

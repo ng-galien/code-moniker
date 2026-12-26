@@ -471,7 +471,7 @@ fn primary_member<'a>(
 				.source_path
 				.cmp(&right.1.source_path)
 				.then_with(|| left.1.identity.cmp(&right.1.identity))
-				.then_with(|| left.0.cmp(&right.0))
+				.then_with(|| left.1.id.cmp(&right.1.id))
 		})
 }
 

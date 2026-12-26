@@ -740,7 +740,7 @@ pub struct LinkageSnapshot {
 pub struct LinkageReadIndex {
 	legacy: Option<LegacyLinkageReadIndex>,
 	pub(crate) symbols: Arc<super::SymbolOrdinalCatalog>,
-	pub(crate) reference_ids: Vec<ReferenceId>,
+	reference_ids: ReferenceCatalog,
 	pub(crate) source_ordinals: Vec<Option<super::SymbolOrdinal>>,
 	pub(crate) target_ordinals: Vec<Option<super::SymbolOrdinal>>,
 	pub(crate) references_without_source: ReferenceSet,
@@ -788,7 +788,7 @@ impl LinkageReadIndex {
 					.sum::<usize>()
 				+ legacy.targets.capacity() * (size_of::<ReferenceId>() + size_of::<SymbolId>())
 		});
-		let reference_catalog = self.reference_ids.capacity() * size_of::<ReferenceId>()
+		let reference_catalog = self.reference_ids.estimated_heap_bytes()
 			+ self.source_ordinals.capacity() * size_of::<Option<super::SymbolOrdinal>>()
 			+ self.target_ordinals.capacity() * size_of::<Option<super::SymbolOrdinal>>()
 			+ self.source_roots_by_file.capacity() * size_of::<u32>()
@@ -831,7 +831,7 @@ impl LinkageReadIndex {
 		Self {
 			legacy: None,
 			symbols: Arc::new(super::SymbolOrdinalCatalog::default()),
-			reference_ids: Vec::new(),
+			reference_ids: ReferenceCatalog::default(),
 			source_ordinals: Vec::new(),
 			target_ordinals: Vec::new(),
 			references_without_source: ReferenceSet::new(),
@@ -955,7 +955,6 @@ impl LinkageReadIndex {
 				insert_traversal_reference(&mut self.outgoing, source, &reference.kind, ordinal);
 			}
 		}
-		debug_assert!(self.reference_ids.is_sorted());
 	}
 
 	fn index_resolved_edges(
@@ -964,8 +963,7 @@ impl LinkageReadIndex {
 		references: &RecordTable<ReferenceRecord>,
 	) {
 		for edge in edges {
-			let Some(reference_ordinal) = reference_ordinal(&self.reference_ids, edge.reference)
-			else {
+			let Some(reference_ordinal) = self.reference_ids.ordinal(edge.reference) else {
 				continue;
 			};
 			let Some(target_ordinal) = self.symbols.ordinal(&edge.target) else {
@@ -1003,8 +1001,7 @@ impl LinkageReadIndex {
 	}
 
 	pub fn resolved_target(&self, reference: &ReferenceId) -> Option<SymbolId> {
-		if let Ok(index) = self.reference_ids.binary_search(reference) {
-			let ordinal = ReferenceOrdinal::from_index(index);
+		if let Some(ordinal) = self.reference_ids.ordinal(*reference) {
 			return self
 				.reference_target(ordinal)
 				.and_then(|target| self.symbol(target));
@@ -1040,7 +1037,7 @@ impl LinkageReadIndex {
 	}
 
 	pub(crate) fn reference_id(&self, ordinal: ReferenceOrdinal) -> Option<ReferenceId> {
-		self.reference_ids.get(ordinal.index()).copied()
+		self.reference_ids.id(ordinal)
 	}
 
 	pub(crate) fn reference_source(
@@ -1064,7 +1061,7 @@ impl LinkageReadIndex {
 }
 
 impl ReferenceClassificationIndex {
-	fn from_linkage(linkage: &LinkageSnapshot, reference_ids: &[ReferenceId]) -> Self {
+	fn from_linkage(linkage: &LinkageSnapshot, reference_ids: &ReferenceCatalog) -> Self {
 		let mut index = Self::default();
 		for edge in &linkage.resolved {
 			insert_reference(&mut index.resolved, reference_ids, edge.reference);
@@ -1182,22 +1179,54 @@ impl ReferenceClassificationIndex {
 
 fn insert_reference(
 	set: &mut ReferenceSet,
-	reference_ids: &[ReferenceId],
+	reference_ids: &ReferenceCatalog,
 	reference: ReferenceId,
 ) -> Option<ReferenceOrdinal> {
-	let ordinal = reference_ordinal(reference_ids, reference)?;
+	let ordinal = reference_ids.ordinal(reference)?;
 	set.insert(ordinal);
 	Some(ordinal)
 }
 
-fn reference_ordinal(
-	reference_ids: &[ReferenceId],
-	reference: ReferenceId,
-) -> Option<ReferenceOrdinal> {
-	reference_ids
-		.binary_search(&reference)
-		.ok()
-		.map(ReferenceOrdinal::from_index)
+/// Reference identifiers in table order. An identifier names its file and its
+/// slot, so the first ordinal of each file locates it without searching.
+#[derive(Debug, Default)]
+struct ReferenceCatalog {
+	ids: Vec<ReferenceId>,
+	file_starts: Vec<u32>,
+}
+
+impl ReferenceCatalog {
+	fn reserve(&mut self, additional: usize) {
+		self.ids.reserve(additional);
+	}
+
+	fn push(&mut self, id: ReferenceId) {
+		debug_assert!(self.ids.last().is_none_or(|last| *last <= id));
+		while self.file_starts.len() <= id.file() {
+			self.file_starts.push(self.ids.len() as u32);
+		}
+		self.ids.push(id);
+	}
+
+	fn id(&self, ordinal: ReferenceOrdinal) -> Option<ReferenceId> {
+		self.ids.get(ordinal.index()).copied()
+	}
+
+	fn ordinal(&self, id: ReferenceId) -> Option<ReferenceOrdinal> {
+		let start = *self.file_starts.get(id.file())? as usize;
+		let slot = start + id.reference();
+		let index = if self.ids.get(slot) == Some(&id) {
+			slot
+		} else {
+			self.ids.binary_search(&id).ok()?
+		};
+		Some(ReferenceOrdinal::from_index(index))
+	}
+
+	fn estimated_heap_bytes(&self) -> usize {
+		self.ids.capacity() * size_of::<ReferenceId>()
+			+ self.file_starts.capacity() * size_of::<u32>()
+	}
 }
 
 fn insert_traversal_reference(
