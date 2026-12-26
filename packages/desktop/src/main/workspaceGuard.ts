@@ -98,7 +98,7 @@ export function validateWorkspaceRoot(
 		const sample = childRepos.slice(0, 3).join(", ");
 		return {
 			ok: false,
-			reason: `Refus d'indexer le dossier parent ${resolved} : il contient plusieurs dépôts Git (${sample}) sans être lui-même une racine de projet. Un démon se lance par racine de projet Git : sélectionnez l'un de ces dépôts.`,
+			reason: `Refus d'indexer le dossier parent ${resolved} : il contient plusieurs dépôts Git (${sample}) sans être lui-même une racine de projet. Un démon se lance par racine de projet Git : sélectionnez l'un de ces dépôts. Pour indexer plusieurs projets ensemble, déclarez-les dans ${path.join(resolved, ".code-moniker.toml")} avec [[workspace.source_group]].`,
 		};
 	}
 

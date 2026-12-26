@@ -452,7 +452,8 @@ A daemon cannot be started on the user's home directory, nor on a directory
 that groups several Git repositories without being a project root itself. This
 prevents a daemon launched from a parent folder from indexing every project
 under it. `daemon start` exits with code 2; `query` and the other clients that
-start a daemon report the same error before launching a process.
+start a daemon report the same error before launching a process. The error shows
+the configuration to write for the repositories found.
 
 - Start the daemon on the repository: `code-moniker daemon start <repository>`.
 - To work on independent projects, start one daemon per repository. They run
@@ -473,7 +474,11 @@ start a daemon report the same error before launching a process.
   roots = ["library", "application"]
   ```
 
-  See [Source groups](source-groups.md).
+  Searches, usages and `graph.path` then cross the projects. The source group
+  sets which projects can be linked; it does not exclude the other directories
+  of the parent from the index. List those in `.gitignore` or `.ignore`, or
+  pass explicit roots to index only the projects you name. See
+  [Source groups](source-groups.md).
 - A repository with submodules is accepted from its own root, and each
   submodule is also a valid root.
 - A directory counts as a project root when it contains `.git`,

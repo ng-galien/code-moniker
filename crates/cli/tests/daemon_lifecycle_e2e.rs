@@ -617,9 +617,7 @@ fn java_repository(parent: &Path, name: &str, source: &str) -> PathBuf {
 	root
 }
 
-fn assert_library_call_is_linked(roots: &[PathBuf]) {
-	let config = config_from_roots(roots).expect("daemon config");
-	let query = "symbol.usages \"code+moniker://./srcset:main/lang:java/package:com/package:lib/module:Greeter/class:Greeter/method:greet()\" direction:incoming";
+fn wait_for_query_output(roots: &[PathBuf], query: &str, expected: &str) {
 	let deadline = Instant::now() + Duration::from_secs(15);
 	loop {
 		let mut command = Command::new(env!("CARGO_BIN_EXE_code-moniker"));
@@ -629,15 +627,37 @@ fn assert_library_call_is_linked(roots: &[PathBuf]) {
 		}
 		let output = command.arg(query).output().expect("query");
 		let stdout = String::from_utf8_lossy(&output.stdout);
-		if stdout.contains("com/app/Main.java") {
-			break;
+		if stdout.contains(expected) {
+			return;
 		}
 		assert!(
 			Instant::now() < deadline,
-			"{stdout}\n{}",
+			"{query}\n{stdout}\n{}",
 			String::from_utf8_lossy(&output.stderr)
 		);
 		thread::sleep(Duration::from_millis(200));
+	}
+}
+
+fn assert_library_call_is_linked(roots: &[PathBuf]) {
+	let config = config_from_roots(roots).expect("daemon config");
+	let library = "code+moniker://./srcset:main/lang:java/package:com/package:lib/module:Greeter/class:Greeter/method:greet()";
+	let application = "code+moniker://./srcset:main/lang:java/package:com/package:app/module:Main/class:Main/method:run()";
+	for (query, expected) in [
+		(
+			"symbol.search name:\"run\"".to_string(),
+			"com/app/Main.java",
+		),
+		(
+			format!("symbol.usages \"{library}\" direction:incoming"),
+			"com/app/Main.java",
+		),
+		(
+			format!("graph.path from:\"{application}\" to:\"{library}\""),
+			"reachable: true",
+		),
+	] {
+		wait_for_query_output(roots, &query, expected);
 	}
 	let client = DaemonClient::connect_config(config.clone()).expect("daemon");
 	client.shutdown().expect("stop daemon");

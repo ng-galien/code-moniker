@@ -199,17 +199,34 @@ fn validate_daemon_launch_root(root: &Path) -> anyhow::Result<()> {
 		return Ok(());
 	}
 	let repositories = child_repositories(&resolved);
-	if let [first, second, ..] = repositories.as_slice() {
-		anyhow::bail!(
-			"refusing to start a code-moniker daemon on `{}`: this directory groups several Git repositories ({}) and is not a project root itself. Start one daemon per Git project root, for example `code-moniker daemon start \"{}\"`. To index several projects together, pass each root (`code-moniker daemon start \"{}\" \"{}\"`) or declare them under `[[workspace.source_group]]` in a `.code-moniker.toml` here. A repository with submodules is accepted from its own root",
-			resolved.display(),
-			repositories.join(", "),
-			resolved.join(first).display(),
-			resolved.join(first).display(),
-			resolved.join(second).display()
-		);
+	if repositories.len() > 1 {
+		anyhow::bail!(grouped_repositories_refusal(&resolved, &repositories));
 	}
 	Ok(())
+}
+
+fn grouped_repositories_refusal(directory: &Path, repositories: &[String]) -> String {
+	let paths = repositories
+		.iter()
+		.map(|name| format!("\"{}\"", directory.join(name).display()))
+		.collect::<Vec<_>>();
+	let roots = repositories
+		.iter()
+		.map(|name| format!("\"{name}\""))
+		.collect::<Vec<_>>()
+		.join(", ");
+	format!(
+		"refusing to start a code-moniker daemon on `{}`: this directory groups several Git repositories ({}) and no configuration declares it as one workspace.\n\
+		 Start one daemon per Git project root:\n  code-moniker daemon start {}\n\
+		 To index several projects together, configure them. Declare the projects in `{}`:\n  [[workspace.source_group]]\n  roots = [{roots}]\n\
+		 or pass each root explicitly:\n  code-moniker daemon start {}\n\
+		 A repository with submodules is accepted from its own root.",
+		directory.display(),
+		repositories.join(", "),
+		paths[0],
+		directory.join(".code-moniker.toml").display(),
+		paths.join(" "),
+	)
 }
 
 fn is_home_directory(resolved: &Path) -> bool {
@@ -808,7 +825,10 @@ mod tests {
 			"{message}"
 		);
 		assert!(message.contains("code-moniker daemon start"), "{message}");
-		assert!(message.contains("workspace.source_group"), "{message}");
+		assert!(
+			message.contains("[[workspace.source_group]]\n  roots = [\"alpha\", \"beta\"]"),
+			"{message}"
+		);
 	}
 
 	#[test]
