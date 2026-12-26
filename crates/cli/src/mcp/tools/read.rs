@@ -939,22 +939,19 @@ fn symbol_source_output(
 		uri: format!("{scheme}workspace"),
 		arguments,
 	});
-	let (slice, code) = result.source.as_ref().map_or_else(
-		|| (None, None),
-		|source| {
-			(
-				Some(format!("{}-{}", source.first_line, source.last_line)),
-				Some(
-					source
-						.lines
-						.iter()
-						.map(|line| format!("{:>4} | {}", line.number, line.text))
-						.collect::<Vec<_>>()
-						.join("\n"),
-				),
-			)
-		},
-	);
+	let (slice, code) = result.source.as_ref().map_or((None, None), |source| {
+		(
+			Some(format!("{}-{}", source.first_line, source.last_line)),
+			Some(
+				source
+					.lines
+					.iter()
+					.map(|line| format!("{:>4} | {}", line.number, line.text))
+					.collect::<Vec<_>>()
+					.join("\n"),
+			),
+		)
+	});
 	navigation_presentation::read_symbol(&SymbolSourceTemplate {
 		uri: &symbol.uri,
 		completeness: if result.source.is_some() {
