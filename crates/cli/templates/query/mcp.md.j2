@@ -18,6 +18,8 @@
 ### Error
 
 {{ result.error | code_block }}
+{% elif result.text %}
+{{ result.text | code_block }}
 {% else %}
 {{ result.body | json_code_block }}
 {% endif %}

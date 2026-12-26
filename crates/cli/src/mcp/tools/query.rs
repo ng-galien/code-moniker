@@ -1,5 +1,6 @@
 use code_moniker_query::{
-	Query, QueryCursor, WorkspaceGeneration, parse_query, query_capability_spec, query_projection,
+	Query, QueryCursor, WorkspaceGeneration, format_query_response, parse_query,
+	query_capability_spec, query_projection,
 };
 use serde::Serialize;
 use serde_json::{Map, Value, json};
@@ -126,10 +127,15 @@ fn execute_query(
 							.then(|| query_volume_next_call(expression, output))
 							.flatten()
 					});
+				let (body, text) = match body {
+					McpQueryBody::Json(body) => (Some(body), None),
+					McpQueryBody::Text(text) => (None, Some(text)),
+				};
 				results.push(McpQueryResultView {
 					number: (expressions.len() > 1).then_some(index + 1),
 					operation: Some(capability),
-					body: Some(body),
+					body,
+					text,
 					error: None,
 					next_call,
 				});
@@ -141,6 +147,7 @@ fn execute_query(
 					number: Some(index + 1),
 					operation: None,
 					body: None,
+					text: None,
 					error: Some(format!("{error:#}")),
 					next_call: None,
 				});
@@ -189,8 +196,19 @@ struct McpQueryResultView {
 	number: Option<usize>,
 	operation: Option<&'static str>,
 	body: Option<Value>,
+	#[serde(skip_serializing_if = "Option::is_none")]
+	text: Option<String>,
 	error: Option<String>,
 	next_call: Option<String>,
+}
+
+enum McpQueryBody {
+	Json(Value),
+	Text(String),
+}
+
+fn renders_compact_text(query: &Query) -> bool {
+	matches!(query, Query::IdentityGraph(_))
 }
 
 fn run_expression(
@@ -199,7 +217,7 @@ fn run_expression(
 	cursor: Option<&QueryCursor>,
 	output: AgentOutputOptions,
 	generation: &mut Option<WorkspaceGeneration>,
-) -> anyhow::Result<(&'static str, Value, Option<QueryCursor>, bool)> {
+) -> anyhow::Result<(&'static str, McpQueryBody, Option<QueryCursor>, bool)> {
 	let mut request = parse_query(expression)?;
 	let capability = request.query.capability();
 	let projection = query_projection(&request.query).to_vec();
@@ -215,11 +233,16 @@ fn run_expression(
 	if let Some(cursor) = cursor {
 		request.page.cursor = Some(cursor.clone());
 	}
+	let compact_text = output.compact && renders_compact_text(&request.query);
 	let response = context.query(request)?;
 	if let Some(observed) = response.generation {
 		ensure_generation(generation, observed)?;
 	}
 	let next_cursor = response.next_cursor.clone();
+	if compact_text {
+		let body = McpQueryBody::Text(format_query_response(&response));
+		return Ok((capability, body, next_cursor, false));
+	}
 	let mut body = serde_json::to_value(&response)?;
 	apply_query_projection(&mut body, &projection);
 	let volume_limited =
@@ -227,7 +250,12 @@ fn run_expression(
 	if output.compact {
 		compact_query_identity_fields(&mut body, context.scheme());
 	}
-	Ok((capability, body, next_cursor, volume_limited))
+	Ok((
+		capability,
+		McpQueryBody::Json(body),
+		next_cursor,
+		volume_limited,
+	))
 }
 
 fn apply_query_volume_profile(query: &mut Query, output: AgentOutputOptions) {
@@ -572,6 +600,7 @@ mod tests {
 				number: None,
 				operation: Some("symbol.search"),
 				body: Some(json!({"rows": []})),
+				text: None,
 				error: None,
 				next_call: Some(call.clone()),
 			}],

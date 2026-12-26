@@ -452,6 +452,20 @@ fn generic_query_tool_exposes_live_read_only_daemon_capabilities() {
 		"{}",
 		graph.text
 	);
+	assert!(
+		graph
+			.text
+			.contains("nodes in scope, with definition counts:"),
+		"{}",
+		graph.text
+	);
+	let graph = registry
+		.call(
+			&context,
+			"code_moniker_query",
+			&json!({"query": "identity.graph prefix:\"srcset:main\" limit:10", "compact": false}),
+		)
+		.expect("identity graph as JSON");
 	assert!(graph.text.contains("\"nodes\":"), "{}", graph.text);
 
 	let moniker = app_symbol_moniker(&context);

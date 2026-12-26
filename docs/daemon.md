@@ -375,6 +375,10 @@ and test files sharing the same logical package can be inspected separately.
 Edges and ports below `min_count` remain represented in pre-filter coverage.
 Nodes, matching edges, incoming ports and outgoing ports form one deterministic
 generation-aware paginated row sequence controlled by `limit` and `cursor`.
+The text rendering states the scope once, names nodes and edge endpoints
+relative to it, groups edges by source and ports by parent, and merges the
+relation kinds of a port group. The JSON rendering keeps every full identity and
+the kinds of each port.
 
 `metrics.coupling from:"<identity prefix>" to:"<identity prefix>"`
 measures directed coupling between two declared identity scopes. Both prefixes

@@ -11,6 +11,19 @@ in `0.y.z`.
 
 ## [Unreleased]
 
+### Changed
+
+- `identity.graph` text states its scope once, names rows relative to it and
+  groups edges by source and ports by parent. A port group shows the union of
+  its relation kinds. JSON is unchanged. `code_moniker_query` returns this text
+  by default; `compact:false` returns the typed fields.
+
+### Fixed
+
+- TypeScript generic uses of an imported type, such as `Option<string>`, link to
+  its definition, as plain uses already did. Audits report fewer unresolved
+  references, and rules can see links they missed.
+
 ### Performance
 
 - Rule checks, identity graphs, resolution audits and cycle searches are faster

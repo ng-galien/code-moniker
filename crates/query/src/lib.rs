@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::{self, Write};
 use std::str::FromStr;
 
@@ -5018,62 +5018,145 @@ fn format_identity_graph(out: &mut String, result: &IdentityGraphResult) {
 	if !result.path.is_empty() {
 		let _ = writeln!(out, "path: {}", result.path.join(", "));
 	}
-	let _ = writeln!(out, "min_count: {}", result.min_count);
+	if result.min_count > 1 {
+		let _ = writeln!(out, "min_count: {}", result.min_count);
+	}
+	let coverage = &result.coverage;
 	let _ = writeln!(
 		out,
-		"coverage: rows {}/{} matching ({} total)",
-		result.coverage.rows_emitted, result.coverage.rows_matching, result.coverage.rows_total
-	);
-	let _ = writeln!(
-		out,
-		"nodes: {}/{} edges: {}/{} matching ({} total) ports_in: {}/{} matching ({} total) ports_out: {}/{} matching ({} total)",
-		result.coverage.nodes_emitted,
-		result.coverage.nodes_total,
-		result.coverage.edges_emitted,
-		result.coverage.edges_matching,
-		result.coverage.edges_total,
-		result.coverage.ports_in_emitted,
-		result.coverage.ports_in_matching,
-		result.coverage.ports_in_total,
-		result.coverage.ports_out_emitted,
-		result.coverage.ports_out_matching,
-		result.coverage.ports_out_total
+		"shown: nodes {}/{} · edges {} · ports_in {} · ports_out {}",
+		coverage.nodes_emitted,
+		coverage.nodes_total,
+		filtered_share(
+			coverage.edges_emitted,
+			coverage.edges_matching,
+			coverage.edges_total
+		),
+		filtered_share(
+			coverage.ports_in_emitted,
+			coverage.ports_in_matching,
+			coverage.ports_in_total
+		),
+		filtered_share(
+			coverage.ports_out_emitted,
+			coverage.ports_out_matching,
+			coverage.ports_out_total
+		),
 	);
 	format_unlinked(out, &result.unlinked);
+	if !result.nodes.is_empty() {
+		let _ = writeln!(out, "nodes in scope, with definition counts:");
+	}
 	for node in &result.nodes {
+		let leaf = if node.has_children { "" } else { " leaf" };
 		let _ = writeln!(
 			out,
-			"- node {} defs:{} children:{}",
-			node.identity, node.defs, node.has_children
+			"  {} {}{leaf}",
+			relative_identity(&node.identity, &result.prefix),
+			node.defs
 		);
 	}
-	for edge in &result.edges {
+	format_identity_edges(out, result);
+	format_identity_ports(out, "ports_in", &result.ports_in);
+	format_identity_ports(out, "ports_out", &result.ports_out);
+}
+
+fn filtered_share(emitted: usize, matching: usize, total: usize) -> String {
+	if matching == total {
+		format!("{emitted}/{matching}")
+	} else {
+		format!("{emitted}/{matching} matching of {total}")
+	}
+}
+
+fn relative_identity<'a>(identity: &'a str, prefix: &str) -> &'a str {
+	identity
+		.strip_prefix(prefix)
+		.and_then(|rest| rest.strip_prefix('/'))
+		.unwrap_or(identity)
+}
+
+/// Splits an identity before its last segment; a `/` quoted by backticks
+/// belongs to a segment name.
+fn split_identity_parent(identity: &str) -> (&str, &str) {
+	let mut quoted = false;
+	let mut split = None;
+	for (index, character) in identity.char_indices() {
+		match character {
+			'`' => quoted = !quoted,
+			'/' if !quoted => split = Some(index),
+			_ => {}
+		}
+	}
+	split.map_or(("", identity), |index| {
+		(&identity[..index], &identity[index + 1..])
+	})
+}
+
+/// Groups rows by key in the order keys first appear.
+fn group_in_order<'a, T>(
+	rows: &'a [T],
+	key: impl Fn(&'a T) -> &'a str,
+) -> Vec<(&'a str, Vec<&'a T>)> {
+	let mut groups: Vec<(&str, Vec<&T>)> = Vec::new();
+	let mut positions = BTreeMap::new();
+	for row in rows {
+		let name = key(row);
+		let position = *positions.entry(name).or_insert_with(|| {
+			groups.push((name, Vec::new()));
+			groups.len() - 1
+		});
+		groups[position].1.push(row);
+	}
+	groups
+}
+
+fn format_identity_edges(out: &mut String, result: &IdentityGraphResult) {
+	if result.edges.is_empty() {
+		return;
+	}
+	let _ = writeln!(out, "edges in scope, with reference counts:");
+	for (source, edges) in group_in_order(&result.edges, |edge| edge.source.as_str()) {
+		let targets = edges
+			.iter()
+			.map(|edge| {
+				format!(
+					"{} {} [{}]",
+					relative_identity(&edge.target, &result.prefix),
+					edge.count,
+					edge.kinds.join(",")
+				)
+			})
+			.collect::<Vec<_>>()
+			.join(", ");
 		let _ = writeln!(
 			out,
-			"- {} -> {} x{} [{}]",
-			edge.source,
-			edge.target,
-			edge.count,
-			edge.kinds.join(",")
+			"  {} -> {targets}",
+			relative_identity(source, &result.prefix)
 		);
 	}
-	for port in &result.ports_in {
-		let _ = writeln!(
-			out,
-			"< {} x{} [{}]",
-			port.identity,
-			port.count,
-			port.kinds.join(",")
-		);
+}
+
+fn format_identity_ports(out: &mut String, label: &str, ports: &[IdentityGraphPort]) {
+	if ports.is_empty() {
+		return;
 	}
-	for port in &result.ports_out {
-		let _ = writeln!(
-			out,
-			"> {} x{} [{}]",
-			port.identity,
-			port.count,
-			port.kinds.join(",")
-		);
+	let _ = writeln!(out, "{label}, grouped by parent:");
+	for (parent, ports) in group_in_order(ports, |port| split_identity_parent(&port.identity).0) {
+		let kinds = ports
+			.iter()
+			.flat_map(|port| port.kinds.iter().map(String::as_str))
+			.collect::<BTreeSet<_>>()
+			.into_iter()
+			.collect::<Vec<_>>()
+			.join(",");
+		let names = ports
+			.iter()
+			.map(|port| format!("{} {}", split_identity_parent(&port.identity).1, port.count))
+			.collect::<Vec<_>>()
+			.join(", ");
+		let parent = if parent.is_empty() { "<root>" } else { parent };
+		let _ = writeln!(out, "  {parent} [{kinds}]: {names}");
 	}
 }
 
@@ -6493,6 +6576,78 @@ mod tests {
 				.expect("identity graph capability")
 				.paginated
 		);
+	}
+
+	#[test]
+	fn identity_graph_text_states_the_scope_once_and_groups_rows() {
+		let node = |identity: &str, defs, has_children| IdentitySegmentDto {
+			segment: String::new(),
+			kind: String::new(),
+			name: String::new(),
+			identity: identity.to_string(),
+			defs,
+			has_children,
+			symbol: None,
+		};
+		let edge = |source: &str, target: &str, count| IdentityGraphEdge {
+			source: source.to_string(),
+			target: target.to_string(),
+			kinds: vec!["calls".to_string()],
+			count,
+		};
+		let port = |identity: &str, kind: &str, count| IdentityGraphPort {
+			identity: identity.to_string(),
+			kinds: vec![kind.to_string()],
+			count,
+		};
+		let mut out = String::new();
+		format_identity_graph(
+			&mut out,
+			&IdentityGraphResult {
+				prefix: "lang:ts/dir:src".to_string(),
+				path: Vec::new(),
+				min_count: 1,
+				coverage: IdentityGraphCoverage {
+					nodes_total: 2,
+					nodes_emitted: 2,
+					edges_total: 3,
+					edges_matching: 2,
+					edges_emitted: 2,
+					..IdentityGraphCoverage::default()
+				},
+				nodes: vec![
+					node("lang:ts/dir:src/dir:cli", 4, true),
+					node("lang:ts/dir:src/module:`a/b`", 1, false),
+				],
+				edges: vec![
+					edge("lang:ts/dir:src/dir:cli", "lang:ts/dir:src/dir:core", 2),
+					edge("lang:ts/dir:src/dir:cli", "lang:ts/dir:src/module:`a/b`", 1),
+				],
+				ports_in: vec![
+					port("lang:ts/dir:test/module:x", "reads", 3),
+					port("lang:ts/dir:test/module:`y/z`", "calls", 5),
+				],
+				ports_out: Vec::new(),
+				unlinked: UnlinkedRefsDto::default(),
+			},
+		);
+		assert!(
+			out.contains("edges 2/2 matching of 3 · ports_in 0/0"),
+			"{out}"
+		);
+		assert!(
+			out.contains("\n  dir:cli 4\n  module:`a/b` 1 leaf\n"),
+			"{out}"
+		);
+		assert!(
+			out.contains("\n  dir:cli -> dir:core 2 [calls], module:`a/b` 1 [calls]\n"),
+			"{out}"
+		);
+		assert!(
+			out.contains("\n  lang:ts/dir:test [calls,reads]: module:x 3, module:`y/z` 5\n"),
+			"{out}"
+		);
+		assert_eq!(out.matches("lang:ts/dir:src").count(), 1, "{out}");
 	}
 
 	#[test]
