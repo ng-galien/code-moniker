@@ -130,11 +130,23 @@ function run(command, args, cwd) {
 	});
 }
 
+// Mirrors `binary_fingerprint` of crates/query/src/discovery.rs.
 function binaryFingerprint(path) {
-	let hash = 0xcbf29ce484222325n;
-	for (const byte of readFileSync(path)) {
-		hash ^= BigInt(byte);
-		hash = BigInt.asUintN(64, hash * 0x100000001b3n);
+	const step = (hash, value) => BigInt.asUintN(64, (hash ^ value) * 0x100000001b3n);
+	const offset = 0xcbf29ce484222325n;
+	const content = readFileSync(path);
+	const padded = Buffer.alloc(Math.ceil(content.length / 64) * 64);
+	content.copy(padded);
+	const lanes = Array.from({ length: 8 }, (_, lane) => step(offset, BigInt(lane)));
+	for (let position = 0; position < padded.length; position += 8) {
+		const lane = (position / 8) % 8;
+		const mixed = step(lanes[lane], padded.readBigUInt64LE(position));
+		lanes[lane] = mixed ^ (mixed >> 32n);
 	}
-	return `fnv1a64:${hash.toString(16).padStart(16, "0")}`;
+	const summary = Buffer.alloc(72);
+	[...lanes, BigInt(content.length)].forEach((word, index) => {
+		summary.writeBigUInt64LE(word, index * 8);
+	});
+	const hash = summary.reduce((folded, byte) => step(folded, BigInt(byte)), offset);
+	return `fnv1a64x8:${hash.toString(16).padStart(16, "0")}`;
 }

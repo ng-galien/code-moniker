@@ -42,19 +42,88 @@ pub fn binary_fingerprint(path: impl AsRef<Path>) -> anyhow::Result<String> {
 	let path = path.as_ref();
 	let mut file = fs::File::open(path)
 		.map_err(|error| anyhow::anyhow!("cannot read binary {}: {error}", path.display()))?;
-	let mut buffer = [0_u8; 64 * 1024];
-	let mut hash = 0xcbf29ce484222325_u64;
+	let mut buffer = vec![0_u8; FINGERPRINT_CHUNK_BYTES];
+	let mut fingerprint = LaneFingerprint::default();
 	loop {
-		let read = file.read(&mut buffer)?;
-		if read == 0 {
+		let filled = read_chunk(&mut file, &mut buffer)?;
+		fingerprint.update(&buffer[..filled]);
+		if filled < buffer.len() {
 			break;
 		}
-		for byte in &buffer[..read] {
-			hash ^= u64::from(*byte);
-			hash = hash.wrapping_mul(0x100000001b3);
+	}
+	Ok(format!("fnv1a64x8:{:016x}", fingerprint.finish()))
+}
+
+const FINGERPRINT_LANES: usize = 8;
+const FINGERPRINT_BLOCK_BYTES: usize = FINGERPRINT_LANES * size_of::<u64>();
+const FINGERPRINT_CHUNK_BYTES: usize = 256 * 1024;
+
+fn read_chunk(file: &mut fs::File, buffer: &mut [u8]) -> std::io::Result<usize> {
+	let mut filled = 0;
+	while filled < buffer.len() {
+		match file.read(&mut buffer[filled..]) {
+			Ok(0) => break,
+			Ok(read) => filled += read,
+			Err(error) if error.kind() == std::io::ErrorKind::Interrupted => {}
+			Err(error) => return Err(error),
 		}
 	}
-	Ok(format!("fnv1a64:{hash:016x}"))
+	Ok(filled)
+}
+
+/// FNV-1a folded over eight independent lanes of 64-bit words. Every client
+/// process fingerprints its whole executable before its first query.
+struct LaneFingerprint {
+	lanes: [u64; FINGERPRINT_LANES],
+	length: u64,
+}
+
+impl Default for LaneFingerprint {
+	fn default() -> Self {
+		Self {
+			lanes: std::array::from_fn(|lane| fnv1a_step(FNV_OFFSET, lane as u64)),
+			length: 0,
+		}
+	}
+}
+
+impl LaneFingerprint {
+	fn update(&mut self, chunk: &[u8]) {
+		self.length += chunk.len() as u64;
+		let mut blocks = chunk.chunks_exact(FINGERPRINT_BLOCK_BYTES);
+		for block in &mut blocks {
+			self.fold(block);
+		}
+		let tail = blocks.remainder();
+		if !tail.is_empty() {
+			let mut block = [0_u8; FINGERPRINT_BLOCK_BYTES];
+			block[..tail.len()].copy_from_slice(tail);
+			self.fold(&block);
+		}
+	}
+
+	fn fold(&mut self, block: &[u8]) {
+		for (lane, word) in self.lanes.iter_mut().zip(block.chunks_exact(8)) {
+			let word = word.try_into().map_or(0, u64::from_le_bytes);
+			let mixed = fnv1a_step(*lane, word);
+			// The product never carries high bits downwards: fold them back.
+			*lane = mixed ^ (mixed >> 32);
+		}
+	}
+
+	fn finish(&self) -> u64 {
+		self.lanes
+			.iter()
+			.flat_map(|lane| lane.to_le_bytes())
+			.chain(self.length.to_le_bytes())
+			.fold(FNV_OFFSET, |hash, byte| fnv1a_step(hash, u64::from(byte)))
+	}
+}
+
+const FNV_OFFSET: u64 = 0xcbf29ce484222325;
+
+fn fnv1a_step(hash: u64, value: u64) -> u64 {
+	(hash ^ value).wrapping_mul(0x100000001b3)
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
@@ -894,8 +963,36 @@ mod tests {
 		let new = binary_fingerprint(&binary).expect("new fingerprint");
 
 		assert_ne!(old, new);
-		assert!(old.starts_with("fnv1a64:"));
-		assert!(new.starts_with("fnv1a64:"));
+		assert!(old.starts_with("fnv1a64x8:"));
+		assert!(new.starts_with("fnv1a64x8:"));
+	}
+
+	#[test]
+	fn binary_fingerprint_covers_every_byte_and_the_length() {
+		let temp = tempfile::tempdir().expect("tempdir");
+		let binary = temp.path().join("code-moniker");
+		let content = vec![7_u8; FINGERPRINT_CHUNK_BYTES + FINGERPRINT_BLOCK_BYTES + 5];
+		let fingerprint = |content: &[u8]| {
+			fs::write(&binary, content).expect("build");
+			binary_fingerprint(&binary).expect("fingerprint")
+		};
+		let mut seen = std::collections::BTreeSet::from([fingerprint(&content)]);
+		for position in [
+			0,
+			63,
+			64,
+			FINGERPRINT_CHUNK_BYTES - 1,
+			FINGERPRINT_CHUNK_BYTES,
+			content.len() - 1,
+		] {
+			let mut changed = content.clone();
+			changed[position] ^= 0x80;
+			assert!(seen.insert(fingerprint(&changed)), "byte {position}");
+		}
+		let mut padded = content.clone();
+		padded.push(0);
+		assert!(seen.insert(fingerprint(&padded)));
+		assert!(!seen.insert(fingerprint(&content)));
 	}
 
 	#[test]
