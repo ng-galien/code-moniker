@@ -101,8 +101,8 @@ supervisor PID. The PID check remains a fallback for manual launchers. Both
 mechanisms work during the initial index and remove the daemon's own registry
 claim on exit. By contrast, Rust `connect_or_start` launches the shared daemon
 without hidden supervision: the daemon keeps indexing after the initiating CLI
-client exits. VS Code uses the explicit owned-launch contract and requests a
-guarded shutdown during normal deactivation.
+client exits. The desktop application uses the explicit owned-launch contract and requests a
+guarded shutdown when it closes the workspace.
 
 Registry claim maintenance distinguishes registry read errors, a missing or
 replaced claim, and heartbeat write or ownership failures. An unexpected claim
@@ -180,7 +180,7 @@ durations may overlap and therefore need not sum to the total.
     `WorkspaceEventDto` (stale / refreshed / failed / notes / git-base).
 
 `protocol_version` guards the serialized request/response shape. CLI, MCP and
-VS Code connect-or-start clients require an exact protocol and
+desktop connect-or-start clients require an exact protocol and
 workspace-root match. A daemon with an older protocol is recycled once so the
 current binary rebuilds the index. A daemon with a newer protocol is never
 stopped by the older client; the client reports that it must be updated. If a
@@ -434,11 +434,9 @@ covers stale JSON whose PID has since been reused by an unrelated process.
 Heartbeat replacement and ownership-checked removal share an inter-process
 file lock, so a heartbeat cannot recreate a claim concurrently being removed.
 
-VS Code records the exact `(pid, registry token)` claim created by the current
-extension host. Only that owner shuts it down on deactivation; PID equality
-alone is never treated as ownership. An attached second window reconnects and
-starts a new supervised daemon if the owner window exits; it does not remain
-bound to a dead socket. A killed extension host closes the inherited
+The desktop application records the exact `(pid, registry token)` claim it
+created. Only that owner shuts the daemon down; PID equality alone is never
+treated as ownership. A killed owner closes the inherited
 supervision channel, so its daemon exits without relying on PID polling or PID
 identity. `--supervisor-pid` remains the compatibility fallback.
 
@@ -447,6 +445,43 @@ prevents a misresolved MCP `cwd` or relative `.` argument from indexing the
 whole machine; pass the canonical absolute project directory instead. Identity
 resolution remains available to `daemon status` and `daemon stop`, so an old
 root daemon can still be diagnosed and removed safely.
+
+### Limitation: one daemon per Git project root
+
+A daemon cannot be started on the user's home directory, nor on a directory
+that groups several Git repositories without being a project root itself. This
+prevents a daemon launched from a parent folder from indexing every project
+under it. `daemon start` exits with code 2; `query` and the other clients that
+start a daemon report the same error before launching a process.
+
+- Start the daemon on the repository: `code-moniker daemon start <repository>`.
+- To work on independent projects, start one daemon per repository. They run
+  side by side, and `code-moniker daemon list` shows their endpoints.
+- To index several projects together, for example a Java library and the
+  applications that use it, declare them. One index then links references
+  across the projects. Either pass every root:
+
+  ```sh
+  code-moniker daemon start library application
+  code-moniker query -r library -r application 'workspace.status'
+  ```
+
+  or put a `.code-moniker.toml` in their parent directory and start there:
+
+  ```toml
+  [[workspace.source_group]]
+  roots = ["library", "application"]
+  ```
+
+  See [Source groups](source-groups.md).
+- A repository with submodules is accepted from its own root, and each
+  submodule is also a valid root.
+- A directory counts as a project root when it contains `.git`,
+  `.code-moniker.toml`, or a manifest such as `Cargo.toml`, `package.json`,
+  `pyproject.toml`, `go.mod` or `pom.xml`.
+
+`check`, `extract` and the stdio MCP server do not start a daemon, so this
+limitation does not apply to them.
 
 `daemon status` distinguishes process availability from the typed workspace
 phase (`loading`, `ready`, `refreshing`, or `failed`), a live PID with an

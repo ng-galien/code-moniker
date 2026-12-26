@@ -1,6 +1,6 @@
 # Application de bureau Code Moniker
 
-`@code-moniker/desktop` (`packages/desktop`) remplace l'extension VS Code non publiée par une application Electron autonome reliée directement au démon résident Code Moniker via `@code-moniker/client`.
+`@code-moniker/desktop` (`packages/desktop`) est une application Electron autonome, non publiée, reliée directement au démon résident Code Moniker via `@code-moniker/client`.
 
 ## Fonctions principales
 

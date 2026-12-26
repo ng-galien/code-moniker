@@ -21,14 +21,11 @@ cargo install code-moniker
 `.github/workflows/v-release.yml`. Re-run `dist init` after changing the dist
 version or configuration; do not hand-edit the generated workflow.
 
-The `v` tag namespace deliberately excludes VS Code extension tags such as
-`extension-v0.2.0`, which have their own release workflow.
-
 The `vX.Y.Z` release gate covers the Rust workspace, CLI, daemon, MCP, reusable
 Node.js client, native npm runtimes, and distribution builds. In `.github/workflows/ci.yml`,
 the required jobs are `lint-and-unit`, `typescript-client`, `windows-runtime`,
-and `linux-static-runtime`. Extension acceptance and VSIX packaging gate only
-the separate `extension-vX.Y.Z` release workflow.
+and `linux-static-runtime`. The `desktop-and-city-map` job covers private
+packages that no release publishes.
 
 The release contains binaries with MCP support for:
 
@@ -43,9 +40,8 @@ universal `code-moniker-installer.sh`, the dist manifest, and source metadata.
 GitHub artifact attestations remain enabled.
 
 Every artifact that embeds the CLI binary carries `THIRD_PARTY_NOTICES`: the
-cargo-dist archives, the four native npm packages, and each platform-specific
-VSIX. Packaging checks reject native npm packages and VSIX files that omit the
-notice.
+cargo-dist archives and the four native npm packages. Packaging checks reject
+native npm packages that omit the notice.
 
 `cargo-binstall` discovers the target-triple archives through the repository
 metadata published with the `code-moniker` crate. Its crate metadata disables
@@ -159,11 +155,10 @@ acceptance environment for process supervision, file locking and path behavior.
 
 ## `0.15.0` acceptance checklist
 
-The candidate excludes `packages/city-map`: its manifest remains `private: true`,
+The candidate excludes `packages/city-map` and `packages/desktop`: their manifests remain `private: true`,
 and the npm publication workflow explicitly targets only the client and four
-native packages. City Map source can be committed independently without adding
-it to any publication job; generated research captures stay ignored. The
-extension keeps its independent release lane.
+native packages. Their source can be committed independently without adding
+it to any publication job; generated research captures stay ignored.
 
 The CLI and Node client use daemon protocol 24. Consumers still using
 protocol 23 need a matching client before connecting to the new daemon.

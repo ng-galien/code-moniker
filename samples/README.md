@@ -3,7 +3,7 @@
 This directory has two distinct sample corpora:
 
 - `catalog/`: executable check scenarios used by `code-moniker rules learn`,
-  the VSCode extension catalog, and integration tests. Each document contains
+  the desktop application catalog, and integration tests. Each document contains
   searchable Learn metadata, rules, a file layout, and the violations that
   layout must produce. `workspace-symbol.cm.md`,
   `workspace-group.cm.md`, and `workspace-path.cm.md` cover the full-index

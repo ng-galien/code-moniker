@@ -84,6 +84,15 @@ reconstructing its semantics from this skill.
   CLI index exactly, take its endpoint from `code-moniker daemon list` and pass
   `query --daemon <ENDPOINT>`; do not infer an endpoint or fall back to a
   filesystem command.
+- Run one daemon per Git project root. Pass the repository root to
+  `code-moniker daemon start <REPOSITORY>` or `code-moniker query -r
+  <REPOSITORY>`, never a parent folder that groups several repositories: the
+  start is refused. A repository with submodules is a valid root. For
+  independent projects, use one daemon per repository. When a question crosses
+  projects, such as a library and its consumers, pass every root (`daemon
+  start <A> <B>`, `query -r <A> -r <B>`) or use the parent directory if its
+  `.code-moniker.toml` declares a `[[workspace.source_group]]`. On refusal,
+  retry with the repositories named in the error.
 - Pass the absolute `expected_roots` on each `code_moniker_read` request for
   `uri:"workspace"`, including retries and continuations.
 - Start compact, narrow, and bounded. Page, broaden, or request source only

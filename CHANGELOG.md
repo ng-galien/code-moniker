@@ -11,7 +11,27 @@ in `0.y.z`.
 
 ## [Unreleased]
 
-## [0.15.0]
+## [0.15.0] - 2026-12-26
+
+### Breaking changes
+
+- TypeScript `namespace` blocks are now definitions of kind `namespace`, and
+  their members are nested under them: `module:a/function:f()` becomes
+  `module:a/namespace:A.B/function:f()`. Repeated `interface` declarations in
+  one scope get distinct monikers (`Foo`, `Foo~2`). Rules and stored monikers
+  that name these symbols need updating.
+- TypeScript visibility is `public` only for declarations that are exported
+  themselves. Definitions nested in an exported function are now `module`.
+- Daemons run one per Git project root. Starting one on a directory that groups
+  several Git repositories, without its own `.git`, project manifest or
+  `.code-moniker.toml`, is now refused, as is the user's home directory. This
+  covers `code-moniker daemon start` and every client that starts a daemon,
+  such as `query`. The error names the repositories found and the command to
+  run. Repositories with submodules are accepted from their own root.
+  Indexing several projects together still works when it is declared, by
+  passing every root or with `[[workspace.source_group]]`.
+- The VS Code extension and its release workflow are removed from the
+  repository. The unpublished `packages/desktop` application replaces it.
 
 ### Added
 
@@ -25,14 +45,53 @@ in `0.y.z`.
 - The syntax tree read exposes the Astro template and its frontmatter as
   separate trees, and the Node.js client maps `.astro` paths to the `astro`
   language.
+- CSS (`.css`) and HTML (`.html`, `.htm`) are indexed as structural formats:
+  at-rules, rules and properties; elements and attributes. `.webmanifest`
+  files are read as JSON.
+- Optional built-in rule presets, off by default: `modern-web` (security,
+  accessibility, forms, CSS, JavaScript, performance, with HTTP server, PWA
+  and dark mode switches) and `functional` (strict functional TypeScript).
+  Enable them with `presets` or `[preset.<name>]` in `.code-moniker.toml`, or
+  `--preset` on `check`, `rules show` and `rules eval`. `rules presets` lists
+  them.
+- `[[workspace.cycle]]` rules detect dependency cycles between modules or
+  symbols and report a shortest witness.
+- `[[lang.where]]` applies one rule to several languages. AST rules can also
+  test `operator`, `field`, `ancestors` and `children`.
+- The daemon answers `graph.snapshot`, the whole resolved graph in one bounded
+  response, and `rules.presets`. `rules.list` and `rules.check` accept
+  `presets` and `default_rules`. The Node.js client exposes these queries.
+- TypeScript and JavaScript definitions carry signatures with binding
+  keywords, parameters and declared types.
+
+### Changed
+
+- The embedded default rules warn about empty CSS rules and repeated HTML
+  attributes, and check Astro frontmatter function names. Existing scans that
+  contain these files can report new findings.
+- The daemon and its clients accept responses up to 512 MiB.
+
+### Fixed
+
+- TypeScript 5 `export type *` and trailing commas in JSON with comments no
+  longer leave the file with a parse error.
 
 ### Release scope
 
-- The seven Rust crates and five npm packages share version `0.15.0`.
+- The seven Rust crates and five npm packages share version `0.15.0`. The
+  daemon protocol remains at 24. The desktop application and City Map are
+  private packages and are not published.
 - Template expression semantics, namespace member tags, script bodies, CSS
   and Astro rendering are outside the Astro extraction model.
 
-## [0.14.0]
+## [0.14.1] - 2026-11-22
+
+### Fixed
+
+- PostgreSQL extraction separates column attributes from constraints and
+  preserves the content of literals in constraint signatures.
+
+## [0.14.0] - 2026-11-22
 
 ### Added
 

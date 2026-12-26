@@ -87,7 +87,7 @@ flowchart LR
 
   subgraph Tools["Tools"]
     C["CLI & services<br/>extract, check, rules,<br/>manifest, mcp/daemon"]
-    V["VS Code extension<br/>rules, catalog, symbols,<br/>daemon-backed checks"]
+    V["Desktop application<br/>fleet, city map, rules,<br/>symbols, Git impact"]
   end
 
   subgraph Uses["Uses"]
@@ -393,7 +393,9 @@ message = "Pick a function name that describes the behavior."
 The merge order is embedded defaults, optional built-in presets
 (`presets = ["modern-web"]` or `--preset <NAME>`, see
 `code-moniker rules presets`), project rules, discovered fragments, then each
-`--rules-inline` overlay in command-line order. `--default-rules on|off`
+`--rules-inline` overlay in command-line order. Two presets ship with the
+binary and stay off until enabled: `modern-web` and `functional`; see
+[built-in presets](docs/cli/check.md#optional-built-in-presets-and-feature-switches). `--default-rules on|off`
 still wins over `default_rules` in files or inline TOML.
 
 ```toml

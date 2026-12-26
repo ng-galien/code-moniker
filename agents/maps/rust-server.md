@@ -11,7 +11,7 @@ detail you only need when acting on a specific surface.
 - `crates/check`: rules engine — DSL, profiles, evaluation, suppression, reports.
 - `crates/query`: query/verb layer — `Query`/`QueryResult` DTOs, text parser, formatters, JSON schema source.
 - `crates/daemon`: workspace daemon — handlers, incremental refresh, registry (`$TMPDIR/code-moniker-daemons/*.json`).
-- `crates/daemon-client`: client for CLI/extension-side daemon access.
+- `crates/daemon-client`: client for CLI/desktop-side daemon access.
 - `crates/cli`: `code-moniker` binary — check rendering, formatting and MCP (`src/mcp/`).
 - Schema flow: `crates/query` → `docs/schema/daemon.schema.json` → `packages/client/src/generated.ts` (`npm --prefix packages/client run generate`).
 
@@ -98,6 +98,9 @@ different by contract: it launches a persistent daemon without a supervisor.
   once; preserve a newer daemon and require a client update. Report reinstall
   guidance if a replacement still differs. A long-running daemon can predate a
   verb while reporting the same package version.
+- Daemons start on one Git project root. `validate_daemon_launch_config`
+  refuses the home directory and folders grouping several repositories, before
+  the client spawns a process; superprojects with submodules are accepted.
 - Every open project registers its own daemon; a stale one in another workspace reproduces "works here, fails there".
 
 ## Daemon lifecycle ownership
@@ -139,7 +142,7 @@ Rules:
 - `connect_or_start` waits only for process registration/transport handshake,
   never for indexing. Its automatically launched shared daemon is persistent;
   an explicit `--supervisor-pid` or owned runtime is the only lifetime coupling.
-- CLI, MCP, Node, and VS Code do not own readiness polling or index-duration
+- CLI, MCP, Node, and desktop clients do not own readiness polling or index-duration
   timeouts. A caller may retry after a typed transient response; the daemon
   continues the same build under the same PID.
 - An initial build failure keeps the endpoint alive with `phase=failed` and a

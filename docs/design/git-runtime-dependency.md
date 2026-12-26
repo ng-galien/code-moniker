@@ -72,7 +72,7 @@ Resolution order is intentionally narrow:
 
 An invalid explicit path is an error and never falls back to `PATH`. Resolution
 does not consult the Windows registry, conventional installation directories,
-shell aliases, wrappers, or VS Code's `git.path`. The resolved path is
+shell aliases, wrappers, or editor-specific Git settings. The resolved path is
 canonicalized and every later command launches that absolute path without a
 shell.
 
@@ -213,7 +213,7 @@ runtime behavior. Every production launch has one of these owners:
 | `daemon-client::start_daemon_process` | Code Moniker daemon executable | self-runtime |
 | client `node::tryLaunchDetached` | packaged Code Moniker daemon | self-runtime |
 | CLI MCP supervisor | Code Moniker stdio worker | self-runtime |
-| VS Code CLI runner | packaged Code Moniker CLI | self-runtime |
+| desktop CLI runner | packaged Code Moniker CLI | self-runtime |
 
 Hook executors, acceptance fixtures, schema/release scripts and installer smoke
 tests are development or installation tooling, not runtime dependencies. Adding
