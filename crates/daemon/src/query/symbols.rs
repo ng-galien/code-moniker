@@ -578,6 +578,7 @@ pub(crate) fn symbol_usages_response(
 	rows.extend(incoming_rows);
 	rows.extend(outgoing_rows);
 	rows.sort_by(usage_cmp_for_navigation);
+	let indirect = rows.iter().filter(|row| row.via.is_some()).count();
 	let page = expand_usage_page_to_group(&rows, page);
 	let paged = page_rows(rows, page, current_generation)?;
 	Ok(QueryResponse {
@@ -588,6 +589,7 @@ pub(crate) fn symbol_usages_response(
 			include_descendants: query.include_descendants,
 			targets: targets.len(),
 			total: paged.total,
+			indirect,
 			rows: paged.items,
 			incoming_summary,
 			outgoing_summary,

@@ -352,6 +352,10 @@ supplying both is rejected as an ambiguous pair of competing budgets.
 member targets, removes relations internal to that owner boundary, deduplicates
 reference facts, and labels the result as a descendant roll-up. Pagination
 preserves that scope.
+Incoming usages also follow the `type` declarations that use the target, up to
+four levels: a function taking `Rooms` counts as a usage of `House` when
+`type Rooms = House[]`. These usages are part of the total. The header gives the
+direct and indirect counts, and each indirect row names its type in `via`.
 
 `identity.children prefix:"<identity prefix>"` returns one level of the
 identity tree - the purely symbolic navigation surface, no filesystem. Each

@@ -3112,6 +3112,9 @@ pub struct SymbolUsagesResult {
 	pub targets: usize,
 	pub rows: Vec<UsageDto>,
 	pub total: usize,
+	/// Usages counted in `total` that reach the target through another type.
+	#[serde(default)]
+	pub indirect: usize,
 	pub incoming_summary: Option<UsageSummaryDto>,
 	pub outgoing_summary: Option<UsageSummaryDto>,
 }
@@ -4506,12 +4509,28 @@ fn format_symbol_usages(out: &mut String, result: &SymbolUsagesResult, projectio
 		"exact"
 	};
 	let _ = writeln!(out, "target_scope: {scope} ({} symbols)", result.targets);
-	let _ = writeln!(out, "usages: {}", result.total);
+	if result.indirect == 0 {
+		let _ = writeln!(out, "usages: {}", result.total);
+	} else {
+		let _ = writeln!(
+			out,
+			"usages: {} ({} direct, {} indirect through another type, marked `via`)",
+			result.total,
+			result.total.saturating_sub(result.indirect),
+			result.indirect
+		);
+	}
 	for row in &result.rows {
 		if projection.is_empty() {
+			let via = row
+				.via
+				.as_deref()
+				.and_then(|via| via.split(" (").next())
+				.map(|alias| format!(" via {alias}"))
+				.unwrap_or_default();
 			let _ = writeln!(
 				out,
-				"- {} {} {} {}",
+				"- {} {} {} {}{via}",
 				row.direction.as_str(),
 				row.kind,
 				row.actor,

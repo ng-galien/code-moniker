@@ -28,6 +28,9 @@
 - completeness: {% if partial %}partial (usages {{ start }}-{{ end }} of {{ total }}, next cursor {{ next_cursor }}){% else %}full{% endif %}{{ "\n" -}}
 - direction: {{ direction | inline_code }}
 - target-scope: {{ target_scope | inline_code }} ({{ targets }} symbols)
+{% if indirect %}
+- usages: {{ total }} ({{ total - indirect }} direct, {{ indirect }} indirect through another type, marked `via`)
+{% endif %}
 - page-size: {{ limit }}
 - volume: {{ volume | inline_code }}
 

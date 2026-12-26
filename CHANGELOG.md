@@ -17,6 +17,8 @@ in `0.y.z`.
   groups edges by source and ports by parent. A port group shows the union of
   its relation kinds. JSON is unchanged. `code_moniker_query` returns this text
   by default; `compact:false` returns the typed fields.
+- `symbol.usages` says how many of its usages reach the target through another
+  type, and names that type on each of those rows. JSON gains `indirect`.
 
 ### Fixed
 

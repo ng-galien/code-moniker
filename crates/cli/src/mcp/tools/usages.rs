@@ -360,6 +360,7 @@ struct McpUsagesView<'a> {
 	start: usize,
 	end: usize,
 	total: usize,
+	indirect: usize,
 	next_cursor: Option<usize>,
 	direction: &'static str,
 	target_scope: &'static str,
@@ -415,6 +416,7 @@ fn usages_template(
 		start,
 		end,
 		total: result.total,
+		indirect: result.indirect,
 		next_cursor: next_cursor.map(|cursor| cursor.offset),
 		direction: request.direction.as_str(),
 		target_scope: if result.include_descendants {
@@ -682,6 +684,7 @@ mod tests {
 				},
 			],
 			total: 2,
+			indirect: 0,
 			incoming_summary: None,
 			outgoing_summary: None,
 		};

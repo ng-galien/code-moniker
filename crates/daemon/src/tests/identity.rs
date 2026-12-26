@@ -361,6 +361,58 @@ fn identity_graph_applies_path_scope_before_java_package_rollup() {
 }
 
 #[test]
+fn symbol_usages_separates_direct_usages_from_those_through_another_type() {
+	let temp = tempfile::tempdir().expect("tempdir");
+	fs::write(
+		temp.path().join("house.ts"),
+		concat!(
+			"export interface House { name: string }\n",
+			"export type Rooms = House[];\n",
+			"export function direct(house: House): string { return house.name; }\n",
+			"export function indirect(rooms: Rooms): number { return rooms.length; }\n"
+		),
+	)
+	.expect("write house");
+	let mut daemon = WorkspaceDaemon::new_with_config(DaemonWorkspaceConfig {
+		roots: vec![temp.path().display().to_string()],
+		project: None,
+		cache_dir: None,
+		live_refresh: None,
+	})
+	.expect("daemon");
+	let refreshed = daemon.handle_protocol(ProtocolRequest::Command(CommandRequest {
+		command: Command::WorkspaceRefresh,
+	}));
+	assert!(matches!(refreshed, ProtocolResponse::Command(_)));
+	let mut usages = |uri: &str| {
+		let request = code_moniker_query::parse_query(&format!("symbol.usages uri:\"{uri}\""))
+			.expect("usages query");
+		let response = daemon.handle_protocol(ProtocolRequest::Query(Box::new(request)));
+		let ProtocolResponse::Query(response) = response else {
+			panic!("expected usage response, got {response:?}");
+		};
+		let text = code_moniker_query::format_query_response(&response);
+		let QueryResult::SymbolUsages(result) = response.result else {
+			panic!("expected usage result");
+		};
+		(result, text)
+	};
+
+	let (house, text) = usages("House");
+	assert_eq!(house.total, 3, "{house:?}");
+	assert_eq!(house.indirect, 1, "{house:?}");
+	assert!(
+		text.contains("usages: 3 (2 direct, 1 indirect through another type, marked `via`)"),
+		"{text}"
+	);
+	assert_eq!(text.matches(" via Rooms\n").count(), 1, "{text}");
+
+	let (rooms, text) = usages("Rooms");
+	assert_eq!(rooms.indirect, 0, "{rooms:?}");
+	assert!(text.contains("\nusages: 1\n"), "{text}");
+}
+
+#[test]
 fn symbol_usages_rolls_up_singleton_member_activity_without_internal_refs() {
 	let temp = tempfile::tempdir().expect("tempdir");
 	let src = temp.path().join("src/com/acme");

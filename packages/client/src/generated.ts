@@ -2508,6 +2508,10 @@ export interface SymbolUsagesResult {
   direction: UsageDirection;
   include_descendants: boolean;
   incoming_summary?: UsageSummaryDto | null;
+  /**
+   * Usages counted in `total` that reach the target through another type.
+   */
+  indirect?: number;
   outgoing_summary?: UsageSummaryDto | null;
   rows: UsageDto[];
   target: SymbolDto;

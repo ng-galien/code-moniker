@@ -6326,6 +6326,13 @@
             }
           ]
         },
+        "indirect": {
+          "description": "Usages counted in `total` that reach the target through another type.",
+          "default": 0,
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0.0
+        },
         "outgoing_summary": {
           "anyOf": [
             {
