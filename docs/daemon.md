@@ -271,6 +271,12 @@ parallel branches, reconvergences and participating cycles instead of choosing
 one shortest witness. Relation and semantic scope bitmaps apply in both
 traversal directions and during final edge projection.
 
+`graph.path from:"<symbol or rel path>" to:"<symbol or rel path>"` returns one
+shortest path. A file endpoint stands for every symbol the file defines, so
+`from:"src/app.ts" to:"src/store.ts"` finds the calls that lead from one file to
+the other. The path itself still goes from symbol to symbol. A relative path
+present in several roots needs `workspace:`.
+
 `graph.path` and `graph.corridor` traverse the same linkage read index. Symbol
 frontiers and relation-specific reference postings are Roaring bitmaps; unions,
 intersections and differences stay in bitmap form. The engine admits references

@@ -441,7 +441,7 @@ const QUERY_CAPABILITY_SPECS: &[QueryCapabilitySpec] = &[
 		positionals: 0,
 		projection: false,
 		paginated: false,
-		example: "graph.path from:\"code+moniker://...\" to:\"code+moniker://...\" expect:no_path",
+		example: "graph.path from:\"src/app.ts\" to:\"code+moniker://...\" expect:no_path",
 	},
 	QueryCapabilitySpec {
 		name: "graph.cycles",
@@ -709,7 +709,10 @@ fn query_constraints(name: &str) -> &'static [&'static str] {
 			"language must be one of ts, tsx, js, jsx, astro, rs, java, python, go, c, cs, sql, markdown, json, yaml, css, html, or plpgsql",
 			"source must not exceed 1048576 UTF-8 bytes",
 		],
-		"graph.path" => &["relation requires 1..16 non-blank values of at most 64 characters"],
+		"graph.path" => &[
+			"from and to accept a symbol or a relative file path; a file stands for all its symbols",
+			"relation requires 1..16 non-blank values of at most 64 characters",
+		],
 		"graph.cycles" => &[
 			"scope:module follows imports and reexports between files; scope:symbol follows calls between symbols; relation replaces either default",
 			"path keeps only cycles whose every file matches",

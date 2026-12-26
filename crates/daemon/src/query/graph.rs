@@ -16,7 +16,8 @@ use code_moniker_workspace::glob::FilePathFilter;
 use code_moniker_workspace::snapshot::{
 	BoundedCorridorScope, BoundedCorridorSetRequest, BoundedCycleRequest, BoundedPathCoverage,
 	BoundedPathEngine, BoundedPathLimits, BoundedPathScope, BoundedPathSetRequest, CycleScope,
-	ReferenceId, SourceId, SymbolId, SymbolRecord, SymbolSet, WorkspaceSnapshot, WorkspaceView,
+	ReferenceId, SourceFileRecord, SourceId, SymbolId, SymbolRecord, SymbolSet, WorkspaceSnapshot,
+	WorkspaceView,
 };
 
 use super::identity::{UnlinkedClassifier, directory_or_unknown_focus_error};
@@ -302,24 +303,8 @@ pub(crate) fn graph_path_response(
 ) -> Result<QueryResponse, QueryError> {
 	let selected_roots = selected_roots(roots, query.workspace.as_deref())?;
 	let symbol_scope = symbol_scope_for_roots(snapshot, roots, &selected_roots);
-	let from = find_symbol(snapshot, &symbol_scope, &query.from)?;
-	let to = find_symbol(snapshot, &symbol_scope, &query.to)?;
-	let view = WorkspaceView::new(snapshot);
-	let sources = view.sources();
-	let from_source = sources
-		.record(&from.source)
-		.ok_or_else(|| QueryError::new("source_not_found", "source symbol source not found"))?;
-	let to_source = sources
-		.record(&to.source)
-		.ok_or_else(|| QueryError::new("source_not_found", "target symbol source not found"))?;
-	for (uri, source) in [(&query.from, from_source), (&query.to, to_source)] {
-		if source_root(roots, &selected_roots, source).is_none() {
-			return Err(QueryError::new(
-				"symbol_not_in_workspace",
-				format!("symbol {uri} is not in the selected workspace"),
-			));
-		}
-	}
+	let from = path_endpoint(snapshot, roots, &selected_roots, &symbol_scope, &query.from)?;
+	let to = path_endpoint(snapshot, roots, &selected_roots, &symbol_scope, &query.to)?;
 	let path_scope = if selected_roots.len() == roots.len() {
 		BoundedPathScope::all()
 	} else {
@@ -331,7 +316,7 @@ pub(crate) fn graph_path_response(
 		}))
 	};
 	let (from_endpoints, to_endpoints) =
-		natural_graph_endpoint_sets(snapshot, from, to, query.max_symbols, "path")?;
+		path_endpoint_sets(snapshot, &from, &to, query.max_symbols)?;
 	let search = snapshot
 		.bounded_path_between(BoundedPathSetRequest {
 			from: &from_endpoints,
@@ -376,8 +361,8 @@ pub(crate) fn graph_path_response(
 		.map(|edge| graph_path_step(snapshot, roots, edge))
 		.collect::<Result<Vec<_>, _>>()?;
 	let result = GraphPathResult {
-		from: symbol_dto(from, from_source, roots),
-		to: symbol_dto(to, to_source, roots),
+		from: symbol_dto(from.symbol, from.source, roots),
+		to: symbol_dto(to.symbol, to.source, roots),
 		from_endpoint_symbols: from_endpoints.len(),
 		to_endpoint_symbols: to_endpoints.len(),
 		expectation: query.expect,
@@ -405,6 +390,91 @@ pub(crate) fn graph_path_response(
 		result: QueryResult::GraphPath(Box::new(result)),
 		next_cursor: None,
 	})
+}
+
+struct PathEndpoint<'a> {
+	symbol: &'a SymbolRecord,
+	source: &'a SourceFileRecord,
+	/// Every symbol of the file when the endpoint names a file.
+	file_symbols: Option<&'a SymbolSet>,
+}
+
+fn path_endpoint<'a>(
+	snapshot: &'a WorkspaceSnapshot,
+	roots: &[PathBuf],
+	selected_roots: &[&PathBuf],
+	symbol_scope: &SymbolSet,
+	name: &str,
+) -> Result<PathEndpoint<'a>, QueryError> {
+	let symbol_error = match find_symbol(snapshot, symbol_scope, name) {
+		Ok(symbol) => {
+			let source = WorkspaceView::new(snapshot)
+				.sources()
+				.record(&symbol.source)
+				.ok_or_else(|| QueryError::new("source_not_found", "endpoint source not found"))?;
+			if source_root(roots, selected_roots, source).is_none() {
+				return Err(QueryError::new(
+					"symbol_not_in_workspace",
+					format!("symbol {name} is not in the selected workspace"),
+				));
+			}
+			return Ok(PathEndpoint {
+				symbol,
+				source,
+				file_symbols: None,
+			});
+		}
+		Err(error) => error,
+	};
+	let mut files = snapshot.index.sources.iter().filter(|source| {
+		source.rel_path == name && source_root(roots, selected_roots, source).is_some()
+	});
+	let Some(source) = files.next() else {
+		return Err(symbol_error);
+	};
+	if files.next().is_some() {
+		return Err(QueryError::new(
+			"file_ambiguous",
+			format!("file {name} exists in several roots; select one with workspace"),
+		));
+	}
+	let index = &snapshot.index;
+	index
+		.symbols
+		.file_records(source.id.file())
+		.first()
+		.zip(index.inventory.facets().symbols_by_source(source.id))
+		.map(|(symbol, symbols)| PathEndpoint {
+			symbol,
+			source,
+			file_symbols: Some(symbols),
+		})
+		.ok_or_else(|| {
+			QueryError::new(
+				"file_has_no_symbol",
+				format!("file {name} defines no indexed symbol"),
+			)
+		})
+}
+
+fn path_endpoint_sets(
+	snapshot: &WorkspaceSnapshot,
+	from: &PathEndpoint<'_>,
+	to: &PathEndpoint<'_>,
+	max_symbols: usize,
+) -> Result<(SymbolSet, SymbolSet), QueryError> {
+	if from.file_symbols.is_none() && to.file_symbols.is_none() {
+		return natural_graph_endpoint_sets(snapshot, from.symbol, to.symbol, max_symbols, "path");
+	}
+	let symbols = |endpoint: &PathEndpoint<'_>, side| {
+		match endpoint.file_symbols {
+			Some(symbols) if symbols.len() > max_symbols => Err(symbols.len()),
+			Some(symbols) => Ok(symbols.clone()),
+			None => natural_graph_endpoints(snapshot, endpoint.symbol, max_symbols),
+		}
+		.map_err(|total| graph_endpoint_budget_error("path", side, total, max_symbols))
+	};
+	Ok((symbols(from, "from")?, symbols(to, "to")?))
 }
 
 fn natural_graph_endpoint_sets(

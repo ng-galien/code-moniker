@@ -16,6 +16,9 @@ in `0.y.z`.
 - `graph.cycles` lists dependency cycles between files or symbols, with the line
   of every link, without declaring a `workspace.cycle` rule.
 
+- `graph.path` accepts a relative file path for `from` and `to`. The file stands
+  for every symbol it defines.
+
 ### Changed
 
 - `identity.graph` text states its scope once, names rows relative to it and

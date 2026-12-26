@@ -185,3 +185,44 @@ fn graph_path_limit_hints_remain_executable_at_protocol_ceilings() {
 		"{assessment:?}"
 	);
 }
+
+#[test]
+fn graph_path_accepts_files_as_endpoints() {
+	let mut fixture = graph_path_fixture();
+	let excluded = graph_path(
+		&mut fixture.daemon,
+		"src/lib.rs",
+		"src/excluded.rs",
+		GraphPathExpectation::Reachable,
+		6,
+	);
+	assert_eq!(excluded.verdict, GraphPathVerdict::Pass, "{excluded:?}");
+	assert_eq!(excluded.path.len(), 1, "{excluded:?}");
+	assert!(
+		excluded.path[0].source.name.starts_with("scoped_entry"),
+		"{excluded:?}"
+	);
+	assert_eq!(excluded.from.file, "src/lib.rs", "{excluded:?}");
+	assert!(excluded.from_endpoint_symbols > 10, "{excluded:?}");
+
+	let safe = fixture.uri("safe");
+	let no_path = graph_path(
+		&mut fixture.daemon,
+		&safe,
+		"src/excluded.rs",
+		GraphPathExpectation::NoPath,
+		6,
+	);
+	assert_eq!(no_path.no_path, Some(true), "{no_path:?}");
+
+	let request =
+		code_moniker_query::parse_query("graph.path from:\"src/lib.rs\" to:\"src/absent.rs\"")
+			.expect("path query");
+	let response = fixture
+		.daemon
+		.handle_protocol(ProtocolRequest::Query(Box::new(request)));
+	let ProtocolResponse::Error(error) = response else {
+		panic!("expected an unknown endpoint error, got {response:?}");
+	};
+	assert_eq!(error.code, "symbol_not_found", "{error:?}");
+}
